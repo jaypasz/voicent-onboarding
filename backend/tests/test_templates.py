@@ -16,9 +16,9 @@ def doc(**over):
     return base | over
 
 
-def test_the_four_presets_are_valid_and_cover_both_layouts():
+def test_the_presets_are_valid_and_cover_both_layouts():
     docs = {d["slug"]: d for d in loader.load_presets()}
-    assert set(docs) == {"trades", "agency", "msp", "blank"}
+    assert set(docs) == {"trades", "agency", "msp", "blank", "voice-agent-kickoff"}
     assert docs["trades"]["layout"] == "focus" and docs["msp"]["layout"] == "checklist"
     assert len(docs["msp"]["steps"]) > len(docs["trades"]["steps"])
     # only the MSP onboarding sets up a Voicent workspace when it is finished

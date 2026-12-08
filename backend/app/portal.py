@@ -1,7 +1,8 @@
 """What a client may see and do. Everything here is scoped to one link: one onboarding, one contact.
 
 The rule that matters most: a client never receives an internal step, an internal comment, the raw template
-document, or any count that would reveal how many internal steps exist.
+document, or any count that would reveal how many internal steps exist. A step that an earlier answer leaves out
+(conditions.py) is treated the same way: it isn't there, and answering it is the same 404 as a step that doesn't exist.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from . import branding, embeds, magic_link, stages
+from . import branding, conditions, embeds, magic_link, stages
 from . import models as m
 from . import services
 from .config import Settings
@@ -53,9 +54,11 @@ def _ctx(db: Session, link: m.MagicLink | None) -> Ctx | None:
 
 # ---------------------------------------------------------------- what is visible and writable
 
-def _visible(ob: m.Onboarding, step: m.Step, contact: m.Contact) -> bool:
+def _visible(ob: m.Onboarding, step: m.Step, contact: m.Contact, hidden: set[str] | None = None) -> bool:
     if step.visibility != "client":
         return False
+    if step.key in (conditions.hidden_keys(ob) if hidden is None else hidden):
+        return False  # an earlier answer leaves it out
     if ob.layout == "focus" and step.assignee_contact_id not in (None, contact.id):
         return False  # in the focus layout a client only sees their own steps
     return True
@@ -111,7 +114,8 @@ def _stage_view(st: stages.Stage, visible: list[m.Step]) -> dict:
 
 def onboarding_view(db: Session, ctx: Ctx, settings: Settings) -> dict:
     ob, contact = ctx.onboarding, ctx.contact
-    steps = stages.ordered_steps(ob, [s for s in ob.steps if _visible(ob, s, contact)])
+    hidden = conditions.hidden(ob)
+    steps = stages.ordered_steps(ob, [s for s in ob.steps if _visible(ob, s, contact, set(hidden))])
     locked = stages.locked_keys(ob)
     live = [s for s in steps if s.status != "skipped"]
     used = {s.section for s in steps if s.section}
@@ -123,8 +127,27 @@ def onboarding_view(db: Session, ctx: Ctx, settings: Settings) -> dict:
         "stages": [_stage_view(st, steps) for st in stages.stages(ob) if st.key in used],
         "progress": {"done": sum(1 for s in live if s.status == "done"), "total": len(live)},
         "steps": [step_view(db, ctx, s, locked) for s in steps],
+        "more_steps_after": _more_steps_after(ob, contact, hidden, steps),
         "brand": branding.public(db.get(m.Org, ob.org_id), settings),  # whose portal this is: never "Voicent" for a reseller's client
     }
+
+
+def _more_steps_after(ob: m.Onboarding, contact: m.Contact, hidden: dict[str, conditions.Hidden], visible: list[m.Step]) -> list[str]:
+    """Titles of this client's own steps whose answer will bring in more steps for them: "more steps appear after you answer
+    this". Only when a step waiting on that answer is one they would see, so it never hints at internal steps."""
+    if not hidden:
+        return []
+    mine = {s.key for s in visible}
+    waiting = [s for s in ob.steps if s.key in hidden and hidden[s.key].kind == conditions.WAITING and s.visibility == "client"
+               and (ob.layout != "focus" or s.assignee_contact_id in (None, contact.id))]
+    sources: list[str] = []
+    for s in waiting:
+        d = _doc_step(ob, s.key)
+        for c in conditions.conditions_of(ob.document, d):
+            if c["step"] in mine and c["step"] not in sources:
+                sources.append(c["step"])
+    titles = {s.key: s.title for s in visible}
+    return [titles[k] for k in sources]
 
 
 def preview_view(db: Session, settings: Settings, ob: m.Onboarding, contact: m.Contact | None) -> dict:

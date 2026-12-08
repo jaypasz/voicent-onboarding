@@ -306,6 +306,15 @@ input[type='checkbox'], input[type='radio'] { width: 22px; height: 22px; vertica
 .resource-text { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .resource-row .btn { min-height: 44px; }
 .resources-editor { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; margin: 0; }
+.show-if { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; margin: 0; }
+.show-if legend { font-weight: 600; padding: 0 0.25rem; }
+.show-if-options { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.show-if-options legend { padding: 0; margin-bottom: 0.25rem; font-weight: 400; }
+.show-if .check, .show-if-options .check { min-height: 44px; }
+.stage-branch { flex-basis: 100%; }
+.stage-branch > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted, inherit); }
+.step-not-needed { opacity: 0.75; }
+.portal-more { margin: 0; }
 .resources-editor legend { font-weight: 600; padding: 0 0.25rem; }
 .resource-edit { align-items: flex-end; }
 

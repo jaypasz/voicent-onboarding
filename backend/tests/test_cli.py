@@ -15,7 +15,7 @@ def test_seed_creates_org_member_and_presets_and_is_safe_to_rerun(tmp_path):
     assert org_id == again
     with sessionmaker(make_engine(url))() as db:
         assert db.query(m.Org).count() == 1 and db.query(m.OrgMember).count() == 1
-        assert db.query(m.Template).count() == 4
+        assert db.query(m.Template).count() == 5
     assert "Presets added: none" in lines[-1]
 
 
@@ -32,7 +32,7 @@ def test_a_seeded_user_can_use_the_api(tmp_path):
     tok = jwt.encode({"sub": "user-123", "aud": "authenticated", "exp": 4102444800}, JWT_SECRET, algorithm="HS256")
     with TestClient(app) as c:
         r = c.get("/api/templates", headers={"Authorization": f"Bearer {tok}"})
-        assert r.status_code == 200 and {t["slug"] for t in r.json()} == {"trades", "agency", "msp", "blank"}
+        assert r.status_code == 200 and {t["slug"] for t in r.json()} == {"trades", "agency", "msp", "blank", "voice-agent-kickoff"}
 
 
 def test_presets_command_refuses_an_unknown_org(tmp_path):

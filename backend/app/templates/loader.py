@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from ..errors import TemplateInvalid
-from .. import embeds
+from .. import conditions, embeds
 from ..steps import registry
 from ..steps.base import schema_problems
 
@@ -46,7 +46,7 @@ def validate_document(doc) -> list[str]:
             problems.append(f"{where}.visibility: a '{step['type']}' step like this one is {'for the client' if expected == 'client' else 'internal'}; "
                             "leave visibility out" + (" (a task's audience decides it)." if step["type"] == "task" else "."))
         problems += [f"{where}.config.{p}" if not p.startswith("The ") else f"{where}: {p}" for p in stype.validate_config(step.get("config", {}))]
-    return problems
+    return problems + conditions.problems(doc)
 
 
 def normalise(doc: dict) -> dict:
@@ -58,6 +58,7 @@ def normalise(doc: dict) -> dict:
     out.setdefault("on_complete", "none")
     for section in out["sections"]:
         section.setdefault("signoff", True)
+        section.setdefault("show_if", None)
     for step in out["steps"]:
         stype = registry.get(step["type"])
         step.setdefault("description", "")
@@ -98,5 +99,5 @@ def export_yaml(doc: dict) -> str:
 
 
 def load_presets() -> list[dict]:
-    """The four shipped templates, validated and normalised. A broken preset fails loudly in the tests."""
+    """The shipped templates, validated and normalised. A broken preset fails loudly in the tests."""
     return [check(parse_yaml(p.read_text())) for p in sorted(PRESET_DIR.glob("*.yaml"))]
