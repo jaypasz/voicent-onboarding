@@ -123,6 +123,7 @@ export default function ClientDetail() {
       <p><Link to="/clients">← Clients</Link></p>
       <div className="row between wrap">
         <h1>{client.name}</h1>
+        <Link to={`/inbox/${client.id}`} className="btn btn-small">Messages</Link>
         <button className="btn btn-small" onClick={() => update.mutate({ status: client.status === 'active' ? 'archived' : 'active' })}>
           {client.status === 'active' ? 'Archive client' : 'Restore client'}
         </button>

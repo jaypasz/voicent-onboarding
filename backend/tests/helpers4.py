@@ -46,6 +46,8 @@ class FakeNotifier:
         self.emails: list[dict] = []
         self.sms_results: list[SendResult] = []
         self.email_results: list[SendResult] = []
+        self.received: dict[str, dict | None] = {}  # what Resend would hand back for a received email id (None: it failed)
+        self.fetched: list[str] = []
 
     def send_sms(self, to, body, sender=None):
         self.sms.append((to, body))
@@ -55,6 +57,10 @@ class FakeNotifier:
     def send_email(self, to, subject, text, html, sender=None, reply_to=None):
         self.emails.append({"to": to, "subject": subject, "text": text, "html": html, "from": sender, "reply_to": reply_to})
         return self.email_results.pop(0) if self.email_results else SendResult(True)
+
+    def fetch_received_email(self, email_id):
+        self.fetched.append(email_id)
+        return self.received.get(email_id)
 
 
 class FakeAios:

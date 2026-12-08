@@ -35,7 +35,8 @@ def _now() -> dt.datetime:
 
 
 def notify(db: Session, org_id: str, member_id: str | None, kind: str, text: str, *,
-           onboarding_id: str | None = None, step_key: str = "", by_member_id: str | None = None) -> m.Notification | None:
+           onboarding_id: str | None = None, step_key: str = "", by_member_id: str | None = None,
+           client_id: str | None = None) -> m.Notification | None:
     """One notification for one member of this org. Nothing for nobody, for someone outside the org, or for the person who
     did the thing themselves."""
     if not member_id or member_id == by_member_id:
@@ -45,7 +46,7 @@ def notify(db: Session, org_id: str, member_id: str | None, kind: str, text: str
         return None
     wants_email = member.notify_email and bool(EMAIL.match(member.email or ""))  # whether email is set up is decided when sending
     n = m.Notification(org_id=org_id, member_id=member_id, kind=kind, text=text[:TEXT_MAX], onboarding_id=onboarding_id,
-                       step_key=step_key, email_state="pending" if wants_email else "none")
+                       step_key=step_key, client_id=client_id, email_state="pending" if wants_email else "none")
     db.add(n)
     db.flush()
     return n
@@ -128,7 +129,12 @@ def mark_read(db: Session, org_id: str, member_id: str | None, ids: list[str] | 
 
 def _email(settings: Settings, org: m.Org, n: m.Notification) -> tuple[str, str, str]:
     # the org goes in the link: someone in several orgs may be working in another one, and the onboarding is only found in its own
-    link = f"{settings.app_url}/onboardings/{n.onboarding_id}?org={n.org_id}" if n.onboarding_id else settings.app_url
+    if n.client_id:
+        link = f"{settings.app_url}/inbox/{n.client_id}?org={n.org_id}"
+    elif n.onboarding_id:
+        link = f"{settings.app_url}/onboardings/{n.onboarding_id}?org={n.org_id}"
+    else:
+        link = settings.app_url
     name = branding.display_name(org, settings)
     text = f"{n.text}\n\nOpen it: {link}\n\nYou get these because you're on the {name} team. Turn them off on the Team page."
     page = (f"<p>{html.escape(n.text)}</p><p><a href=\"{html.escape(link)}\">Open it</a></p>"

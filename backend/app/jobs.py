@@ -12,7 +12,7 @@ import threading
 
 from sqlalchemy.orm import sessionmaker
 
-from . import aios_sync, changes, notifications, nudges, provision, stage_notices
+from . import aios_sync, changes, inbox, notifications, nudges, provision, stage_notices
 from .aios import AiosClient
 from .config import Settings
 from .notify import Notifier
@@ -41,6 +41,11 @@ def run_once(sm: sessionmaker, settings: Settings, notifier: Notifier | None = N
     except Exception:  # noqa: BLE001
         log.error("Stage notice job failed", exc_info=True)
         out["stage_notices"] = {"error": True}
+    try:
+        out["inbox"] = inbox.send_queued(sm, settings, notifier or Notifier(settings), now=now)
+    except Exception:  # noqa: BLE001
+        log.error("Inbox job failed", exc_info=True)
+        out["inbox"] = {"error": True}
     try:
         out["aios"] = aios_sync.sync_dirty(sm, settings, aios)
     except Exception:  # noqa: BLE001

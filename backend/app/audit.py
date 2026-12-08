@@ -77,6 +77,7 @@ CATEGORIES = {
     "reminder": "Reminders", "reminders": "Reminders", "change_notice": "Messages to clients", "stage_notice": "Messages to clients",
     "voicent": "Voicent-App", "client": "Clients", "contact": "Contacts and consent", "task": "Tasks",
     "team": "Team", "template": "Templates", "org": "Organization settings",
+    "message": "Inbox", "conversation": "Inbox",
 }
 
 

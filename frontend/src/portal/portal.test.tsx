@@ -282,7 +282,7 @@ describe('PortalPage', () => {
   test('the focus layout is used when the template asks for it, and internal-looking content never appears', async () => {
     mockFetch({ 'POST /portal/exchange': exchange, 'GET /portal/onboarding': { body: view({ layout: 'focus', steps: [step({ key: 'a', title: 'About you' })] }) } })
     renderRoute(<PortalPage />, '/c/:token', '/c/good-token-aaaaaaaaaaaaaaaaaaaaaaa')
-    const h = await screen.findByRole('heading', { level: 2 })
+    const h = await screen.findByRole('heading', { level: 2, name: /Step 1 of 1/ })
     expect(within(h).getByText('Step 1 of 1')).toBeInTheDocument()
   })
 })

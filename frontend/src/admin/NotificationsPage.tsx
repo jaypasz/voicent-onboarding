@@ -21,8 +21,8 @@ export default function NotificationsPage() {
         {items.map((n) => (
           <li key={n.id} className={`card notification${n.read ? '' : ' is-unread'}`}>
             <span className="badge"><span aria-hidden="true">{n.read ? '○' : '●'}</span> {n.read ? 'Read' : 'New'}</span>{' '}
-            {n.onboarding_id
-              ? <Link to={`/onboardings/${n.onboarding_id}`} onClick={() => !n.read && read.mutate([n.id])}>{n.text}</Link>
+            {n.client_id || n.onboarding_id
+              ? <Link to={n.client_id ? `/inbox/${n.client_id}` : `/onboardings/${n.onboarding_id}`} onClick={() => !n.read && read.mutate([n.id])}>{n.text}</Link>
               : <span>{n.text}</span>}
             <div className="help">{formatDateTime(n.created_at)}</div>
           </li>

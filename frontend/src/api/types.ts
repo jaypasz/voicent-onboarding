@@ -419,6 +419,8 @@ export interface AppNotification {
   kind: string
   text: string
   onboarding_id: string | null
+  /** Set for news about a client's conversation: the inbox page it opens. */
+  client_id?: string | null
   step_key: string
   read: boolean
   created_at: string
@@ -450,4 +452,75 @@ export interface OrgAuditEntry extends Omit<AuditEntry, 'about_client'> {
 export interface AuditFilters {
   actors: { kind: AuditEntry['actor_kind']; id: string | null; label: string }[]
   categories: { key: string; label: string }[]
+}
+
+// ------------------------------------------------------------------ the inbox
+
+export type Channel = 'portal' | 'sms' | 'email'
+
+/** For each channel: null if we can write to this contact on it, else why not (the server's own words). */
+export type Reach = Record<Channel, string | null>
+
+export interface ConversationState {
+  status: 'open' | 'done'
+  unread: boolean
+  last_message_at: string | null
+  assignee: { id: string; name: string } | null
+}
+
+export interface InboxItem extends ConversationState {
+  client_id: string
+  client_name: string
+  last: { direction: 'in' | 'out'; channel: Channel; author_label: string; preview: string; status: string } | null
+}
+
+export interface ThreadMessage {
+  kind: 'message'
+  id: string
+  direction: 'in' | 'out'
+  channel: Channel
+  author_label: string
+  contact: { id: string; name: string } | null
+  subject: string
+  body: string
+  /** received | queued (a text waiting for daytime) | sending | sent | failed */
+  status: string
+  reason: string
+  created_at: string
+  sent_at: string | null
+  onboarding: { id: string; title: string } | null
+}
+
+export interface ThreadComment {
+  kind: 'comment'
+  id: string
+  direction: 'in' | 'out'
+  channel: 'comment'
+  author_label: string
+  body: string
+  created_at: string
+  onboarding: { id: string; title: string }
+  step: { key: string; title: string }
+}
+
+export type ThreadItem = ThreadMessage | ThreadComment
+
+export interface ConversationThread {
+  client: { id: string; name: string; timezone: string }
+  conversation: ConversationState
+  reply_address: string | null
+  contacts: { id: string; name: string; role: string; email: string; phone: string; reach: Reach }[]
+  /** Newest first. */
+  items: ThreadItem[]
+  more: boolean
+}
+
+/** One message in the portal, between our team and this contact. */
+export interface PortalMessage {
+  id: string
+  from: 'you' | 'team'
+  channel: Channel
+  author_label: string
+  body: string
+  created_at: string
 }

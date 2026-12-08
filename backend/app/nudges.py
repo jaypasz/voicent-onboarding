@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import audit, branding, conditions, magic_link, notifications, stages
+from . import audit, branding, conditions, inbox, magic_link, notifications, stages
 from . import models as m
 from .config import Settings, valid_timezone
 from .errors import Conflict
@@ -152,7 +152,7 @@ def _nudge_contact(db, settings, notifier, ob, client, contact, steps, round_no,
         if channel == "sms":
             result = notifier.send_sms(address, msg["sms"], sender=branding.sms_from(org, settings))
         else:
-            result = notifier.send_email(address, msg["subject"], msg["text"], msg["html"], sender=branding.email_from(org, settings), reply_to=branding.reply_to(org))
+            result = notifier.send_email(address, msg["subject"], msg["text"], msg["html"], sender=branding.email_from(org, settings), reply_to=inbox.reply_to_for(db, settings, org, ob.client_id))
         by = None if manual else audit.system("Reminders")  # a manual one is by whoever pressed the button
         kind = "a reminder" if manual else f"automatic reminder {round_no}"
         if result.ok:

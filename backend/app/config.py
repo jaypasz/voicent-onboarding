@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
+
+
+DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
 def _csv(value: str) -> list[str]:
@@ -67,6 +71,11 @@ class Settings:
     twilio_from_number: str = ""
     resend_api_key: str = ""
     resend_from: str = ""
+    # The inbox (inbox.py). Replies by text arrive on Twilio's webhook (/api/hooks/twilio/sms, signed with TWILIO_AUTH_TOKEN), so
+    # they need SMS and APP_URL. Replies by email arrive through Resend's receiving: our emails carry reply+<token>@ this domain,
+    # and Resend's signed webhook (/api/hooks/resend/inbound) says one came in. Off until the domain and the secret are set.
+    inbound_email_domain: str = ""
+    resend_webhook_secret: str = ""
     # One-way sync into the AIOS app (projects and tasks).
     aios_api_url: str = ""
     aios_service_token: str = ""
@@ -104,6 +113,16 @@ class Settings:
             out.append("SMS nudges: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER together. SMS is off until then.")
         if bool(self.resend_api_key) != bool(self.resend_from):
             out.append("Email nudges: set both RESEND_API_KEY and RESEND_FROM. Email is off until then.")
+        if bool(self.inbound_email_domain) != bool(self.resend_webhook_secret):
+            out.append("Inbox email: set both INBOUND_EMAIL_DOMAIN and RESEND_WEBHOOK_SECRET to receive email replies. Email replies are off until then.")
+        if self.inbound_email_domain and not DOMAIN.match(self.inbound_email_domain):
+            out.append("Inbox email: INBOUND_EMAIL_DOMAIN must be a domain name like reply.example.com. Email replies are off until it is.")
+        if self.resend_webhook_secret and not self.resend_webhook_secret.startswith("whsec_"):
+            out.append("Inbox email: RESEND_WEBHOOK_SECRET must be the signing secret Resend shows for the webhook (it starts with whsec_). Email replies are off until it is.")
+        if self.inbound_email_domain and self.resend_webhook_secret and not self.email_enabled:
+            out.append("Inbox email: receiving email replies also needs RESEND_API_KEY and RESEND_FROM. Email replies are off until then.")
+        if self.sms_enabled and not self.app_url.startswith("https://"):
+            out.append("Inbox texts: set APP_URL to the public https address of this service so replies by text can be checked. Text replies are off until then.")
         if bool(self.aios_api_url) != bool(self.aios_service_token):
             out.append("AIOS sync: set both AIOS_API_URL and AIOS_SERVICE_TOKEN. Sync is off until then.")
         if not self.portal_signing_key and not self.supabase_jwt_secret:
@@ -157,6 +176,15 @@ class Settings:
         return bool(self.resend_api_key and self.resend_from)
 
     @property
+    def inbound_email_enabled(self) -> bool:
+        return bool(self.email_enabled and DOMAIN.match(self.inbound_email_domain) and self.resend_webhook_secret.startswith("whsec_"))
+
+    @property
+    def inbound_sms_enabled(self) -> bool:
+        """Twilio signs with the address it called, so we need our own public one to check it."""
+        return bool(self.sms_enabled and self.app_url.startswith("https://"))
+
+    @property
     def aios_sync_enabled(self) -> bool:
         return bool(self.aios_api_url.startswith("https://") and self.aios_service_token)
 
@@ -195,6 +223,8 @@ class Settings:
             twilio_from_number=e("TWILIO_FROM_NUMBER", "").strip(),
             resend_api_key=e("RESEND_API_KEY", "").strip(),
             resend_from=e("RESEND_FROM", "").strip(),
+            inbound_email_domain=e("INBOUND_EMAIL_DOMAIN", "").strip().lower(),
+            resend_webhook_secret=e("RESEND_WEBHOOK_SECRET", "").strip(),
             aios_api_url=e("AIOS_API_URL", "").rstrip("/"),
             aios_service_token=e("AIOS_SERVICE_TOKEN", "").strip(),
             voicent_provision_url=e("VOICENT_PROVISION_URL", "").strip(),

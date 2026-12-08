@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import Messages from './Messages'
 import { useEffect } from 'react'
 import { useParams } from 'react-router'
 import type { PortalView } from '../api/types'
@@ -83,6 +84,7 @@ export function PortalScreen({ view, onChanged, preview = false }: { view: Porta
           <Banner><p className="portal-more">A few more steps will appear here after you answer {view.more_steps_after.map((x) => `“${x}”`).join(' and ')}.</p></Banner>
         )}
         {view.layout === 'focus' ? <FocusLayout view={view} onChanged={onChanged} preview={preview} /> : <ChecklistLayout view={view} onChanged={onChanged} preview={preview} />}
+        <Messages preview={preview} />
       </main>
     </BrandName.Provider>
   )
