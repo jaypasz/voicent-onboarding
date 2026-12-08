@@ -87,6 +87,8 @@ export interface PortalView {
   stages?: PortalStage[]
   progress: Progress
   steps: PortalStep[]
+  /** Titles of the client's own steps whose answer brings in more steps for them ("more steps appear after you answer this"). */
+  more_steps_after?: string[]
   /** Whose portal this is. A reseller's clients see the reseller, never Voicent. */
   brand?: Brand
 }
@@ -216,6 +218,13 @@ export interface OnboardingSummary {
   progress: Progress
 }
 
+/** Show a step or a stage only when the latest answer to an earlier pick-one or pick-several question includes one of these options. */
+export interface Condition {
+  step: string
+  field: string
+  any_of: string[]
+}
+
 export interface AdminStep {
   id: string
   key: string
@@ -234,6 +243,12 @@ export interface AdminStep {
   start_on?: string | null
   /** The client can't work on it until an earlier stage is signed off. Our team still can. */
   locked?: boolean
+  /** False when an earlier answer leaves this step out (it branches). It then counts like a skipped step and the client never sees it. */
+  applies?: boolean
+  /** Why it doesn't apply: still waiting for the deciding answer, or that answer leaves it out. Our own words, for the team. */
+  not_applicable?: { kind: 'waiting' | 'not_needed'; reason: string } | null
+  /** Its stage's condition and its own, if it branches. */
+  conditions?: Condition[]
   completed_at: string | null
   config: Record<string, any>
   resources?: Resource[]

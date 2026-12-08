@@ -1,5 +1,8 @@
 // The template document the builder edits. Same shape as backend/app/templates/schema.json; the server validates it again.
+import type { Condition } from '../api/types'
 import { UPLOAD_TYPES } from '../lib/uploads'
+
+export type { Condition }
 
 export type Layout = 'focus' | 'checklist'
 export type FieldType = 'text' | 'textarea' | 'select' | 'multiselect' | 'phone' | 'email' | 'url' | 'date' | 'checkbox'
@@ -24,6 +27,8 @@ export interface SectionDoc {
   key: string
   title: string
   signoff?: boolean
+  /** Only for clients whose earlier answer includes one of these options. */
+  show_if?: Condition | null
 }
 
 export const needsSignoff = (s: SectionDoc): boolean => s.signoff !== false
@@ -45,7 +50,8 @@ export interface StepDoc extends Meta {
   assignee_role?: string
   due_offset_days?: number | null
   config: Record<string, any>
-  show_if?: unknown
+  /** Only for clients whose earlier answer includes one of these options. */
+  show_if?: Condition | null
   /** Links shown with the step (a Loom, a Figma file, a Drive folder). */
   resources?: ResourceDoc[]
 }
@@ -171,4 +177,71 @@ export function move<T>(list: T[], from: number, to: number): T[] {
   const [item] = out.splice(from, 1)
   out.splice(to, 0, item)
   return out
+}
+
+// ---------------------------------------------------------------- branching (show_if)
+
+/** A question a condition can branch on: a pick-one or pick-several question of a form. */
+export interface PickQuestion {
+  step: string
+  stepTitle: string
+  field: string
+  label: string
+  options: string[]
+}
+
+/** The pick questions in these steps, in order. */
+export function pickQuestions(steps: StepDoc[]): PickQuestion[] {
+  return steps.flatMap((s) => s.type === 'form' && Array.isArray(s.config?.fields)
+    ? (s.config.fields as FieldDoc[]).filter((f) => (f.type === 'select' || f.type === 'multiselect') && f.options?.length)
+      .map((f) => ({ step: s.key, stepTitle: s.title, field: f.key, label: f.label, options: f.options ?? [] }))
+    : [])
+}
+
+/** What a step may branch on: pick questions of the steps before it (the server checks the same rule). */
+export function sourcesForStep(sections: SectionDoc[], steps: StepDoc[], step: StepDoc): PickQuestion[] {
+  const ordered = byStage(sections, steps)
+  return pickQuestions(ordered.slice(0, ordered.indexOf(step)))
+}
+
+/** What a stage may branch on: pick questions in the stages before it. */
+export function sourcesForStage(sections: SectionDoc[], steps: StepDoc[], stage: SectionDoc): PickQuestion[] {
+  const earlier = new Set(sections.slice(0, sections.indexOf(stage)).map((s) => s.key))
+  return pickQuestions(byStage(sections, steps).filter((s) => earlier.has(s.section ?? '')))
+}
+
+/** The condition in words: “Which agents?” is “Outbound” or “Inbound”. */
+export function describeCondition(c: Condition, steps: StepDoc[]): string {
+  const q = pickQuestions(steps).find((x) => x.step === c.step && x.field === c.field)
+  const said = c.any_of.map((o) => `“${o}”`)
+  const either = said.length > 1 ? `${said.slice(0, -1).join(', ')} or ${said[said.length - 1]}` : said[0] ?? ''
+  return `“${q?.label ?? c.field}” is ${either}`
+}
+
+/** Is this condition still pointing at a real question and options? */
+export function conditionOk(c: Condition, sources: PickQuestion[]): boolean {
+  const q = sources.find((x) => x.step === c.step && x.field === c.field)
+  return !!q && c.any_of.length > 0 && c.any_of.every((o) => q.options.includes(o))
+}
+
+/** A new step or question takes its key from its wording, and options can be renamed: keep every condition pointing at the same
+ * question and option after an edit of `before` into `after`. Option renames are matched by position. */
+export function followRenames(before: StepDoc, after: StepDoc, value: { sections: SectionDoc[]; steps: StepDoc[] }): { sections: SectionDoc[]; steps: StepDoc[] } {
+  const fieldsOf = (s: StepDoc): FieldDoc[] => (s.type === 'form' && Array.isArray(s.config?.fields) ? s.config.fields : [])
+  const oldFields = new Map(fieldsOf(before).map((f) => [f._uid, f]))
+  const fix = (c: Condition | null | undefined): Condition | null | undefined => {
+    if (!c || c.step !== before.key) return c
+    const old = [...oldFields.values()].find((f) => f.key === c.field)
+    const now = old && fieldsOf(after).find((f) => f._uid === old._uid)
+    if (!now) return { ...c, step: after.key }
+    const renamed = (o: string) => {
+      const i = (old.options ?? []).indexOf(o)
+      return i >= 0 && (old.options ?? []).length === (now.options ?? []).length ? (now.options ?? [])[i] : o
+    }
+    return { step: after.key, field: now.key, any_of: c.any_of.map(renamed) }
+  }
+  const same = (a: Condition | null | undefined, b: Condition | null | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  const steps = value.steps.map((s) => { const c = fix(s.show_if); return same(c, s.show_if) ? s : { ...s, show_if: c } })
+  const sections = value.sections.map((s) => { const c = fix(s.show_if); return same(c, s.show_if) ? s : { ...s, show_if: c } })
+  return { sections, steps }
 }

@@ -7,7 +7,11 @@ import { CSS } from '@dnd-kit/utilities'
 import { useId, useState } from 'react'
 import { Icon } from '../components/Icon'
 import { ConfigEditor } from './ConfigEditor'
-import { FIELD_TYPES, MAX_RESOURCES, STEP_KINDS, byStage, kindOf, move, needsSignoff, newStep, toKey, uid, uniqueKey, isInternal, withVisibility, type FieldDoc, type FieldType, type ResourceDoc, type SectionDoc, type StepDoc, type StepKind } from './doc'
+import {
+  FIELD_TYPES, MAX_RESOURCES, STEP_KINDS, byStage, conditionOk, describeCondition, followRenames, kindOf, move, needsSignoff, newStep, sourcesForStage, sourcesForStep,
+  toKey, uid, uniqueKey, isInternal, withVisibility,
+  type Condition, type FieldDoc, type FieldType, type PickQuestion, type ResourceDoc, type SectionDoc, type StepDoc, type StepKind,
+} from './doc'
 
 export interface BuilderValue {
   sections: SectionDoc[]
@@ -53,9 +57,55 @@ function EndZone({ stage, empty, title }: { stage: string; empty: boolean; title
   )
 }
 
+// ---------------------------------------------------------------- branching
+
+/** Who gets a step or a stage: every client, or only those whose earlier answer includes one of the ticked options. */
+function ShowIfEditor({ value, sources, what, onChange }: { value?: Condition | null; sources: PickQuestion[]; what: 'step' | 'stage'; onChange: (c: Condition | null) => void }) {
+  const id = useId()
+  const qid = (x: { step: string; field: string }) => `${x.step}.${x.field}`
+  const q = value ? sources.find((x) => qid(x) === qid(value)) : undefined
+  const earlier = what === 'stage' ? 'an earlier stage' : 'an earlier step'
+  if (!value && sources.length === 0) {
+    return <p className="help show-if-none">Every client gets this {what}. To give it only to some, add a pick-one or pick-several question to {earlier}.</p>
+  }
+  return (
+    <fieldset className="show-if stack">
+      <legend>Who gets this {what}</legend>
+      <label className="check">
+        <input type="checkbox" checked={!!value} disabled={!value && sources.length === 0}
+          onChange={(e) => onChange(e.target.checked ? { step: sources[0].step, field: sources[0].field, any_of: [sources[0].options[0]] } : null)} />
+        <span>Only some clients, depending on an earlier answer</span>
+      </label>
+      {value && (
+        <>
+          <label className="field-group" htmlFor={`${id}-q`}><span>When the answer to</span>
+            <select id={`${id}-q`} value={q ? qid(q) : ''} onChange={(e) => { const n = sources.find((x) => qid(x) === e.target.value); if (n) onChange({ step: n.step, field: n.field, any_of: [n.options[0]] }) }}>
+              {!q && <option value="">Pick a question</option>}
+              {sources.map((x) => <option key={qid(x)} value={qid(x)}>{x.stepTitle}: {x.label}</option>)}
+            </select>
+          </label>
+          {q ? (
+            <fieldset className="show-if-options">
+              <legend>includes any of</legend>
+              {q.options.map((o) => (
+                <label key={o} className="check">
+                  <input type="checkbox" checked={value.any_of.includes(o)}
+                    onChange={(e) => onChange({ ...value, any_of: q.options.filter((x) => (x === o ? e.target.checked : value.any_of.includes(x))) })} />
+                  <span>{o}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : <p className="field-error" role="alert">⚠ The question this {what} depended on was removed or moved after it. Pick a question again, or untick to give it to every client.</p>}
+          {q && !conditionOk(value, sources) && <p className="field-error" role="alert">⚠ Tick at least one answer.</p>}
+        </>
+      )}
+    </fieldset>
+  )
+}
+
 // ---------------------------------------------------------------- one step
 
-function StepEditor({ step, sections, locked, onChange }: { step: StepDoc; sections: SectionDoc[]; locked: boolean; onChange: (s: StepDoc) => void }) {
+function StepEditor({ step, sections, locked, sources, onChange }: { step: StepDoc; sections: SectionDoc[]; locked: boolean; sources: PickQuestion[]; onChange: (s: StepDoc) => void }) {
   const id = useId()
   const internal = isInternal(step)
   return (
@@ -84,6 +134,7 @@ function StepEditor({ step, sections, locked, onChange }: { step: StepDoc; secti
         )}
       </div>
       {!internal && <p className="help">A role picks the contact with that role, for example “owner”. Leave it blank and anyone with a link can answer.</p>}
+      <ShowIfEditor what="step" value={step.show_if} sources={sources} onChange={(show_if) => onChange({ ...step, show_if })} />
       <h4>{kindOf(step.type)?.label ?? step.type} settings</h4>
       <ConfigEditor type={step.type} locked={locked} config={step.config} onChange={(config) => onChange({ ...step, config })} />
       <ResourcesEditor resources={step.resources ?? []} onChange={(resources) => onChange({ ...step, resources })} />
@@ -117,8 +168,8 @@ function ResourcesEditor({ resources, onChange }: { resources: ResourceDoc[]; on
   )
 }
 
-function StepItem({ step, first, last, open, locked, sections, dropping, onToggle, onChange, onMove, onRemove }: {
-  step: StepDoc; first: boolean; last: boolean; open: boolean; locked: boolean; sections: SectionDoc[]; dropping: boolean
+function StepItem({ step, first, last, open, locked, sections, sources, branch, dropping, onToggle, onChange, onMove, onRemove }: {
+  step: StepDoc; first: boolean; last: boolean; open: boolean; locked: boolean; sections: SectionDoc[]; sources: PickQuestion[]; branch: string | null; dropping: boolean
   onToggle: () => void; onChange: (s: StepDoc) => void; onMove: (by: -1 | 1) => void; onRemove: () => void
 }) {
   const { setNodeRef, attributes, listeners, transform, transition, isDragging, isOver } = useSortable({ id: step._uid! })
@@ -135,7 +186,7 @@ function StepItem({ step, first, last, open, locked, sections, dropping, onToggl
         <button type="button" className="step-item-title" aria-expanded={open} aria-controls={panel} onClick={onToggle}>
           <strong>{step.title || 'Untitled step'}</strong>
           <span className="help">
-            {kind?.label ?? step.type}{step.due_offset_days != null ? ` · due day ${step.due_offset_days}` : ''}{isInternal(step) ? ' · only you see it' : ''}{locked ? ' · has answers' : ''}
+            {kind?.label ?? step.type}{step.due_offset_days != null ? ` · due day ${step.due_offset_days}` : ''}{isInternal(step) ? ' · only you see it' : ''}{locked ? ' · has answers' : ''}{branch ? ` · ⑂ only when ${branch}` : ''}
           </span>
         </button>
         <div className="step-item-actions">
@@ -145,15 +196,15 @@ function StepItem({ step, first, last, open, locked, sections, dropping, onToggl
             title={locked ? 'This step already has answers, files or comments.' : undefined}>Remove</button>
         </div>
       </div>
-      {open && <div id={panel}><StepEditor step={step} sections={sections} locked={locked} onChange={onChange} /></div>}
+      {open && <div id={panel}><StepEditor step={step} sections={sections} locked={locked} sources={sources} onChange={onChange} /></div>}
     </li>
   )
 }
 
 // ---------------------------------------------------------------- stages
 
-function StageHead({ stage, index, count, steps, onChange, onMove, onRemove }: {
-  stage: SectionDoc; index: number; count: number; steps: number
+function StageHead({ stage, index, count, steps, sources, branch, onChange, onMove, onRemove }: {
+  stage: SectionDoc; index: number; count: number; steps: number; sources: PickQuestion[]; branch: string | null
   onChange: (s: SectionDoc) => void; onMove: (by: -1 | 1) => void; onRemove: () => void
 }) {
   const id = useId()
@@ -173,6 +224,10 @@ function StageHead({ stage, index, count, steps, onChange, onMove, onRemove }: {
         <input type="checkbox" checked={needsSignoff(stage)} onChange={(e) => onChange({ ...stage, signoff: e.target.checked })} />
         <span>Your team signs this stage off before {index === count - 1 ? 'the onboarding finishes' : 'the next one opens to the client'}</span>
       </label>
+      <details className="stage-branch" open={!!stage.show_if}>
+        <summary>{branch ? `⑂ Only when ${branch}` : 'Every client gets this stage'}</summary>
+        <ShowIfEditor what="stage" value={stage.show_if} sources={sources} onChange={(show_if) => onChange({ ...stage, show_if })} />
+      </details>
     </div>
   )
 }
@@ -233,7 +288,11 @@ export default function StepsBuilder({ value, onChange, locked = [] }: Props) {
   function update(uidOf: string, s: StepDoc) {
     const others = steps.filter((x) => x._uid !== uidOf).map((x) => x.key)
     const key = s._fresh ? uniqueKey(toKey(s.title || kindOf(s.type)?.label || 'step'), others) : s.key
-    setSteps(steps.map((x) => (x._uid === uidOf ? withVisibility({ ...s, key }) : x)))
+    const before = steps.find((x) => x._uid === uidOf)!
+    const after = withVisibility({ ...s, key })
+    // a new step's key, a new question's key and an option's wording can change as you type: conditions follow them
+    const next = followRenames(before, after, { sections, steps: steps.map((x) => (x._uid === uidOf ? after : x)) })
+    onChange({ sections: next.sections, steps: byStage(next.sections, next.steps) })
   }
 
   function addField(uidOf: string, type: FieldType) {
@@ -301,6 +360,7 @@ export default function StepsBuilder({ value, onChange, locked = [] }: Props) {
         <ol className="step-list" aria-label={g.stage ? `Steps in ${g.stage.title}, in order` : sections.length ? 'Steps outside any stage' : 'Steps, in order'}>
           {g.steps.map((s, i) => (
             <StepItem key={s._uid} step={s} first={i === 0} last={i === g.steps.length - 1} open={open === s._uid} locked={isLocked(s)} sections={sections} dropping={!!dragging}
+              sources={sourcesForStep(sections, steps, s)} branch={s.show_if ? describeCondition(s.show_if, steps) : null}
               onToggle={() => setOpen(open === s._uid ? null : s._uid!)} onChange={(ns) => update(s._uid!, ns)}
               onMove={(by) => nudge(s._uid!, by)} onRemove={() => remove(s._uid!)} />
           ))}
@@ -318,6 +378,7 @@ export default function StepsBuilder({ value, onChange, locked = [] }: Props) {
           {groups.map((g) => g.stage ? (
             <section key={g.stage.key} className="stage-block" aria-label={`Stage ${sections.indexOf(g.stage) + 1}: ${g.stage.title}`}>
               <StageHead stage={g.stage} index={sections.indexOf(g.stage)} count={sections.length} steps={g.steps.length}
+                sources={sourcesForStage(sections, steps, g.stage)} branch={g.stage.show_if ? describeCondition(g.stage.show_if, steps) : null}
                 onChange={(ns) => setSections(sections.map((x) => (x.key === ns.key ? ns : x)))}
                 onMove={(by) => { const i = sections.indexOf(g.stage!); setSections(move(sections, i, i + by)); setSaid(`Moved the stage “${g.stage!.title}” to position ${i + by + 1}.`) }}
                 onRemove={() => removeStage(g.stage!.key)} />

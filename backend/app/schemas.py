@@ -6,7 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import models as m
-from . import embeds, services, stages
+from . import conditions, embeds, services, stages
 from .config import valid_timezone
 
 ClientKind = Literal["trades", "agency", "msp", "other"]
@@ -144,11 +144,13 @@ def comment_out(c: m.StepComment) -> dict:
             "client_visible": c.client_visible, "created_at": c.created_at}
 
 
-def step_out(ob: m.Onboarding, s: m.Step, locked: set[str] | None = None) -> dict:
-    """The admin's view of a step: everything, internal steps included."""
+def step_out(ob: m.Onboarding, s: m.Step, locked: set[str] | None = None, hidden: dict[str, conditions.Hidden] | None = None) -> dict:
+    """The admin's view of a step: everything, internal steps included, and steps an earlier answer leaves out (with why)."""
     doc = next(d for d in ob.document["steps"] if d["key"] == s.key)
     cfg = doc["config"]
     locked = stages.locked_keys(ob) if locked is None else locked
+    hidden = conditions.hidden(ob) if hidden is None else hidden
+    why = hidden.get(s.key)
     tz = ob.client.timezone if ob.client else "UTC"
     last = s.responses[-1] if s.responses else None
     return {
@@ -157,6 +159,9 @@ def step_out(ob: m.Onboarding, s: m.Step, locked: set[str] | None = None) -> dic
         "due_at": s.due_at, "due_on": services.due_on(s, tz), "start_on": s.start_on, "completed_at": s.completed_at, "config": cfg,
         "resources": embeds.resources(doc), "media": embeds.media(doc),
         "locked": s.key in locked,  # the client can't work on it until an earlier stage is signed off
+        "applies": why is None,
+        "not_applicable": {"kind": why.kind, "reason": why.reason} if why else None,
+        "conditions": conditions.conditions_of(ob.document, doc),
         "response": {"revision": last.revision, "data": last.data, "submitted_by": last.submitted_by, "submitted_at": last.submitted_at} if last else None,
         "revisions": len(s.responses),
         "files": [{"id": f.id, "name": f.name, "size": f.size, "content_type": f.content_type} for f in s.files],
@@ -165,7 +170,7 @@ def step_out(ob: m.Onboarding, s: m.Step, locked: set[str] | None = None) -> dic
 
 
 def onboarding_summary(ob: m.Onboarding) -> dict:
-    live = [s for s in ob.steps if s.status != "skipped"]
+    live = [s for s in conditions.live_steps(ob) if s.status != "skipped"]
     return {
         "id": ob.id, "client_id": ob.client_id, "title": ob.title, "layout": ob.layout, "status": ob.status,
         "started_at": ob.started_at, "completed_at": ob.completed_at, "last_activity_at": ob.last_activity_at,
@@ -190,10 +195,11 @@ def stage_out(ob: m.Onboarding, st: stages.Stage) -> dict:
 
 def onboarding_detail(ob: m.Onboarding) -> dict:
     locked = stages.locked_keys(ob)
+    hidden = conditions.hidden(ob)
     return onboarding_summary(ob) | {
         "stages": [stage_out(ob, st) for st in stages.stages(ob)],
         "stage_notice_pending": ob.stage_opened_at is not None,  # the client is about to hear the next stage is open
-        "steps": [step_out(ob, s, locked) for s in stages.ordered_steps(ob, list(ob.steps))],
+        "steps": [step_out(ob, s, locked, hidden) for s in stages.ordered_steps(ob, list(ob.steps))],
     }
 
 
