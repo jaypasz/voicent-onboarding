@@ -3,15 +3,7 @@ import { useParams } from 'react-router'
 import { useActivity } from '../api/admin'
 import type { AuditEntry } from '../api/types'
 import { LoadError } from '../components/LoadError'
-
-const WHO: Record<AuditEntry['actor_kind'], { glyph: string; word: string }> = {
-  team: { glyph: '●', word: 'Team' },
-  client: { glyph: '◆', word: 'Client' },
-  system: { glyph: '⚙', word: 'System' },
-}
-
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
-const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+import { WHO, byDay, clockTime } from '../lib/audit'
 
 /** The audit trail of one onboarding: every change, by whom and when, newest first, grouped by day. */
 export default function OnboardingActivityPage() {
@@ -22,12 +14,7 @@ export default function OnboardingActivityPage() {
   if (q.isError) return <LoadError error={q.error} what="this onboarding's activity" />
   const all = q.data.pages.flat()
   const rows = who ? all.filter((r) => r.actor_kind === who) : all
-  const days: [string, AuditEntry[]][] = []
-  for (const r of rows) {
-    const d = day(r.at)
-    if (days.at(-1)?.[0] === d) days.at(-1)![1].push(r)
-    else days.push([d, [r]])
-  }
+  const days = byDay(rows)
   return (
     <section className="stack" aria-labelledby="activity-h">
       <div className="row between wrap">
@@ -52,7 +39,7 @@ export default function OnboardingActivityPage() {
           <ol className="activity">
             {items.map((r) => (
               <li key={r.id} className={`activity-item activity-${r.actor_kind}`}>
-                <time dateTime={r.at}>{time(r.at)}</time>
+                <time dateTime={r.at}>{clockTime(r.at)}</time>
                 <span className="activity-who"><span aria-hidden="true">{WHO[r.actor_kind].glyph}</span> {r.actor_label} <span className="help">({WHO[r.actor_kind].word.toLowerCase()})</span></span>
                 <span className="activity-what">{r.summary}{r.about_client && <span className="badge">Client record</span>}</span>
               </li>

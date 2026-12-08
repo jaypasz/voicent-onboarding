@@ -178,3 +178,65 @@ def test_record_reads_who_is_acting_from_the_session(w):
         row2 = audit.record(db, org.id, "x.z", "System thing", by=audit.system("Reminders"))
         assert (row2.actor_kind, row2.actor_label) == ("system", "Reminders")
         db.rollback()
+
+
+# ---------------------------------------------------------------- the org-wide log
+
+def log(w, **params):
+    r = w.api.get("/api/audit", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_org_wide_log_shows_every_onboarding_and_the_team_s_own_changes(w):
+    cl, oid, links = w.live()
+    w.api.post(f"/api/onboardings/{oid}/steps/basics/complete")
+    h = portal(w, links)
+    w.api.put("/api/portal/steps/approve", json={"data": {"decision": "approved"}}, headers=h)
+    w.api.put("/api/org", json={"brand_name": "Acme Onboarding"})
+    rows = log(w)
+    assert rows[0]["action"] == "org.settings_changed" and rows[0]["category"] == "Organization settings" and rows[0]["onboarding_id"] is None
+    done = next(r for r in rows if r["action"] == "step.completed")
+    assert done["onboarding_title"] == "Mini: Acme Plumbing" and done["client_name"] == "Acme Plumbing" and done["category"] == "Steps"
+    assert {r["actor_kind"] for r in rows} >= {"team", "client"}
+    assert [r["actor_label"] for r in log(w, actor_kind="client")] == ["Pat Owner"]
+    assert {r["category"] for r in log(w, category="step")} == {"Steps"}
+    assert all(r["client_id"] == cl["id"] for r in log(w, client_id=cl["id"]))
+    assert log(w, category="org")[0]["summary"] == "Changed the name clients see."
+
+
+def test_the_log_narrows_by_time_and_pages_back(w):
+    _, oid, _ = w.live()
+    for k in ("basics", "it_access", "approve"):
+        w.api.post(f"/api/onboardings/{oid}/steps/{k}/skip")
+    every = log(w)
+    first = log(w, limit=2)
+    rest = log(w, before=first[-1]["at"])
+    assert [r["id"] for r in first + rest] == [r["id"] for r in every]
+    middle = every[len(every) // 2]["at"]
+    assert all(r["at"] >= middle for r in log(w, since=middle)) and all(r["at"] < middle for r in log(w, until=middle))
+    assert w.api.get("/api/audit", params={"actor_kind": "robot"}).status_code == 422
+    assert w.api.get("/api/audit", params={"category": "nope"}).status_code == 422
+
+
+def test_the_filters_list_who_has_acted_and_the_kinds_of_change(w):
+    _, oid, links = w.live()
+    w.api.put("/api/portal/steps/basics", json={"data": {"answers": {"name": "x"}}}, headers=portal(w, links))
+    f = w.api.get("/api/audit/filters").json()
+    assert [(a["kind"], a["label"]) for a in f["actors"]] == [("team", "local"), ("client", "Pat Owner")]
+    labels = [c["label"] for c in f["categories"]]
+    assert "Steps" in labels and labels.count("Reminders") == 1 and labels.count("Messages to clients") == 1
+
+
+def test_only_an_admin_reads_the_org_wide_log_and_only_their_own_org_s(app_two_orgs):  # noqa: F811
+    c = app_two_orgs
+    a, b = c.org_ids
+    with c.app.state.sessionmaker() as db:
+        services.add_member(db, a, "user-m").role = "member"
+        db.commit()
+    ha, hb, hm = bearer("user-a"), bearer("user-b"), bearer("user-m")
+    setup_client(c, ha)
+    assert c.get("/api/audit", headers=hm).status_code == 403
+    assert c.get("/api/audit/filters", headers=hm).status_code == 403
+    assert len(c.get("/api/audit", headers=ha).json()) >= 3
+    assert c.get("/api/audit", headers=hb).json() == []

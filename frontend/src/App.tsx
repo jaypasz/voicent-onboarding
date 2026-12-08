@@ -5,6 +5,7 @@ import ClientDetail from './admin/ClientDetail'
 import ClientsPage from './admin/ClientsPage'
 import NewOnboardingPage from './admin/NewOnboardingPage'
 import OnboardingDetail from './admin/OnboardingDetail'
+import AuditLogPage from './admin/AuditLogPage'
 import OnboardingActivityPage from './admin/OnboardingActivityPage'
 import OnboardingFollowUpPage from './admin/OnboardingFollowUpPage'
 import OnboardingLayout from './admin/OnboardingLayout'
@@ -53,6 +54,7 @@ export default function App() {
             <Route path="new" element={<NewOnboardingPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="team" element={<TeamPage />} />
+            <Route path="audit" element={<AuditLogPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="*" element={<main className="narrow"><h1>Not found</h1></main>} />
           </Route>

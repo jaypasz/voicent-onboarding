@@ -19,6 +19,7 @@ const ITEMS = [
   { to: '/notifications', label: 'Notifications', icon: 'bell' },
   { to: '/team', label: 'Team', icon: 'team' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
+  { to: '/audit', label: 'Audit log', icon: 'audit', adminOnly: true },
 ]
 
 const ORG_KEY = 'vo.org'
@@ -101,7 +102,7 @@ function Shell({ orgs, orgId, onChoose }: { orgs: OrgChoice[]; orgId: string | n
         )}
         <nav aria-label="Main">
           <ul>
-            {ITEMS.map((i) => (
+            {ITEMS.filter((i) => !('adminOnly' in i) || settings.data?.role === 'admin').map((i) => (
               <li key={i.to}>
                 <NavLink to={i.to} end={i.end} title={collapsed ? i.label : undefined}>
                   <span className="nav-icon"><Icon name={i.icon} />{i.to === '/notifications' && unread > 0 && <span className="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</span>

@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { request } from './http'
 import type {
-  AppNotification, AuditEntry, Client, Contact, Features, Me, Team, OnboardingDocument, OrgSettings, PreviewView, TemplateCheck, LinkInfo, NudgeResult, NudgeRow, OnboardingDetail, OnboardingStatus, OnboardingSummary, ProvisionStatus, SentOnboarding, SyncState, TemplateDetail,
+  AppNotification, AuditEntry, AuditFilters, OrgAuditEntry, Client, Contact, Features, Me, Team, OnboardingDocument, OrgSettings, PreviewView, TemplateCheck, LinkInfo, NudgeResult, NudgeRow, OnboardingDetail, OnboardingStatus, OnboardingSummary, ProvisionStatus, SentOnboarding, SyncState, TemplateDetail,
   TemplateSummary, YamlImportResult, Task, TeamStepTask,
 } from './types'
 import type { SectionDoc, StepDoc, TemplateDoc } from '../builder/doc'
@@ -41,6 +41,19 @@ export const useActivity = (id: string) => useInfiniteQuery({
   getNextPageParam: (last) => (last.length < ACTIVITY_PAGE ? undefined : last[last.length - 1].at),
   refetchOnMount: 'always',
 })
+/** The org-wide audit log (admins only), narrowed by `filters` (query parameters), a page at a time. */
+export const useAuditLog = (filters: Record<string, string>, enabled = true) => {
+  const qs = Object.entries(filters).filter(([, v]) => v).map(([k, v]) => `&${k}=${encodeURIComponent(v)}`).join('')
+  return useInfiniteQuery({
+    queryKey: ['audit', qs],
+    initialPageParam: '',
+    queryFn: ({ pageParam }) => request<OrgAuditEntry[]>(`/audit?limit=${ACTIVITY_PAGE}${qs}${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`),
+    getNextPageParam: (last) => (last.length < ACTIVITY_PAGE ? undefined : last[last.length - 1].at),
+    refetchOnMount: 'always',
+    enabled,
+  })
+}
+export const useAuditFilters = (enabled = true) => useQuery({ queryKey: ['audit-filters'], queryFn: () => request<AuditFilters>('/audit/filters'), enabled })
 export const useSyncStatus = (id: string) => useQuery({ queryKey: ['sync', id], queryFn: () => request<SyncState>(`/onboardings/${id}/sync`) })
 /** While a delivery is waiting or under way it is read again every few seconds, so its outcome shows without a reload. */
 export const PROVISION_POLL_MS = 5_000
