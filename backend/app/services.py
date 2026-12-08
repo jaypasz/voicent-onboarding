@@ -55,6 +55,8 @@ def add_member(db: Session, org_id: str, auth_user_id: str, email: str = "") -> 
 # ---------------------------------------------------------------- the org's own settings
 
 ORG_FIELDS = ("brand_name", "email_from_name", "reply_to_email", "sms_from")
+SETTING_WORDS = {"brand_name": "the name clients see", "email_from_name": "the email sender's name", "reply_to_email": "the reply-to address",
+                 "sms_from": "the text sender", "brand": "the logo and colours"}
 
 
 def get_org(db: Session, org_id: str) -> m.Org:
@@ -81,7 +83,7 @@ def update_org_settings(db: Session, org_id: str, fields: dict) -> m.Org:
         org.brand = branding.clean(fields["brand"])
     changed = sorted(k for k in fields if fields[k] is not None)
     if changed:
-        audit.record(db, org_id, "org.settings_changed", f"Changed the organization's settings: {', '.join(changed)}.", details={"fields": changed})
+        audit.record(db, org_id, "org.settings_changed", f"Changed {', '.join(SETTING_WORDS.get(k, k) for k in changed)}.", details={"fields": changed})
     db.flush()
     return org
 

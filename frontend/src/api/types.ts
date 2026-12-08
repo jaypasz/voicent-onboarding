@@ -421,3 +421,18 @@ export interface AuditEntry {
   /** A change to the client (a contact, being marked paying) rather than to this onboarding. */
   about_client: boolean
 }
+
+/** An entry of the org-wide audit log: an AuditEntry plus where it happened. */
+export interface OrgAuditEntry extends Omit<AuditEntry, 'about_client'> {
+  actor_id: string | null
+  category: string
+  onboarding_id: string | null
+  onboarding_title: string | null
+  client_id: string | null
+  client_name: string | null
+}
+
+export interface AuditFilters {
+  actors: { kind: AuditEntry['actor_kind']; id: string | null; label: string }[]
+  categories: { key: string; label: string }[]
+}

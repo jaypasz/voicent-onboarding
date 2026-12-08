@@ -71,6 +71,50 @@ def for_onboarding(db: Session, org_id: str, ob: m.Onboarding, *, limit: int = 1
     return list(db.scalars(q.order_by(m.AuditEvent.at.desc(), m.AuditEvent.id.desc()).limit(limit)))
 
 
+# The kinds of change, by the first part of `action`, for the org-wide log's filter.
+CATEGORIES = {
+    "onboarding": "Onboardings", "step": "Steps", "stage": "Stages and sign-offs", "link": "Links",
+    "reminder": "Reminders", "reminders": "Reminders", "change_notice": "Messages to clients", "stage_notice": "Messages to clients",
+    "voicent": "Voicent-App", "client": "Clients", "contact": "Contacts and consent", "task": "Tasks",
+    "team": "Team", "template": "Templates", "org": "Organization settings",
+}
+
+
+def search(db: Session, org_id: str, *, actor_kind: str | None = None, actor_id: str | None = None, client_id: str | None = None,
+           category: str | None = None, since: dt.datetime | None = None, until: dt.datetime | None = None,
+           before: dt.datetime | None = None, limit: int = 100) -> list[m.AuditEvent]:
+    """The org's whole trail, newest first, narrowed by who acted, which client, what kind of change and when."""
+    q = select(m.AuditEvent).where(m.AuditEvent.org_id == org_id)
+    if actor_kind:
+        q = q.where(m.AuditEvent.actor_kind == actor_kind)
+    if actor_id:
+        q = q.where(m.AuditEvent.actor_id == actor_id)
+    if client_id:
+        q = q.where(m.AuditEvent.client_id == client_id)
+    if category:
+        prefixes = [k for k, v in CATEGORIES.items() if v == CATEGORIES.get(category, "")] or [category]
+        q = q.where(or_(*[m.AuditEvent.action.startswith(p + ".") for p in prefixes]))
+    if since is not None:
+        q = q.where(m.AuditEvent.at >= since)
+    if until is not None:
+        q = q.where(m.AuditEvent.at < until)
+    if before is not None:
+        q = q.where(m.AuditEvent.at < before)
+    return list(db.scalars(q.order_by(m.AuditEvent.at.desc(), m.AuditEvent.id.desc()).limit(limit)))
+
+
+def actors(db: Session, org_id: str) -> list[dict]:
+    """Everyone who has done something in this org, for the log's "who" filter: the latest name each went by."""
+    rows = db.execute(select(m.AuditEvent.actor_kind, m.AuditEvent.actor_id, m.AuditEvent.actor_label, m.AuditEvent.at)
+                      .where(m.AuditEvent.org_id == org_id).order_by(m.AuditEvent.at))
+    seen: dict[tuple[str, str], dict] = {}
+    for kind, aid, label, _ in rows:
+        key = (kind, aid or f"label:{label}")
+        seen[key] = {"kind": kind, "id": aid, "label": label}
+    order = {"team": 0, "client": 1, "system": 2}
+    return sorted(seen.values(), key=lambda a: (order.get(a["kind"], 9), a["label"].lower()))
+
+
 @event.listens_for(Session, "before_flush")
 def _refuse(session: Session, flush_context, instances) -> None:
     for obj in list(session.dirty) + list(session.deleted):
