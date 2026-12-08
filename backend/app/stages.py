@@ -4,7 +4,8 @@ A stage that needs a sign-off (the section's `signoff`, on unless set to false) 
 our team signs it off. Signing off is only possible once every step in the stage is done or skipped. A step in a held-back stage
 is locked for the client: they can see it, but not answer it, and nobody reminds them about it. Our own team can still work ahead.
 Steps outside any section belong to no stage and are never held back. An onboarding finishes only when every stage that needs a
-sign-off has one.
+sign-off has one. Only steps that apply count (conditions.py): a stage whose steps are all left out by an earlier answer isn't a
+stage for this client at all, so it neither shows nor holds anything back.
 
 States: locked (an earlier stage isn't signed off) | open (steps left) | ready (all steps finished, waiting for the sign-off) |
 signed_off | done (all steps finished, no sign-off needed).
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import conditions
 from . import models as m
 
 FINISHED = ("done", "skipped")
@@ -33,12 +35,13 @@ class Stage:
 
 
 def stages(ob: m.Onboarding) -> list[Stage]:
-    """The stages that hold at least one step, in order, with their state."""
+    """The stages that hold at least one step that applies, in order, with their state."""
     signed = {s.section_key: s for s in ob.signoffs}
+    live = conditions.live_steps(ob)
     out: list[Stage] = []
     held = False
     for sec in ob.document.get("sections", []):
-        steps = [s for s in ob.steps if s.section == sec["key"]]
+        steps = [s for s in live if s.section == sec["key"]]
         if not steps:
             continue
         signoff = needs_signoff(sec)

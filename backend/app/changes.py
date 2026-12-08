@@ -9,6 +9,11 @@ or a comment.
 Same rules as reminders (nudges.py): a text only with recorded consent, never at night where the client is (texts or
 automatic emails: the notice just waits), a fresh magic link per contact (a link for a failed send is revoked), and a contact
 who replied STOP is recorded as having withdrawn consent. A notice is claimed with one conditional UPDATE, so it goes out once.
+
+Branches (conditions.py): a step an earlier answer leaves out isn't something the client sees, so each remembered step says whether
+it was left out then. The notice is about our edits, not the client's own answers: a step that appeared or went away only because
+the client answered differently (its fingerprint, which includes its condition, is the same) isn't news. A step left out by an
+answer that we then changed, or that our edit brought in or left out, is.
 """
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ from collections.abc import Callable
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import audit, branding, magic_link, nudges
+from . import audit, branding, conditions, magic_link, nudges
 from . import models as m
 from .config import Settings
 from .notify import Notifier
@@ -31,8 +36,9 @@ log = logging.getLogger("uvicorn.error")
 MAX_LISTED = 5
 
 
-def snapshot(document: dict) -> list[dict]:
-    """What the client can see of the steps, in order: key, title and a fingerprint of everything that shapes the step."""
+def snapshot(document: dict, hidden: set[str] | frozenset[str] = frozenset()) -> list[dict]:
+    """The client's steps, in order: key, title, a fingerprint of everything that shapes the step, and whether an earlier answer
+    leaves it out right now (`hidden`, only written when true, so snapshots from before branching read the same)."""
     out = []
     for d in document.get("steps", []):
         if d.get("visibility", "client") != "client":
@@ -40,18 +46,28 @@ def snapshot(document: dict) -> list[dict]:
         shape = {k: d.get(k) for k in ("type", "title", "description", "config", "assignee_role", "section")}
         if d.get("resources"):  # only when there are some, so documents from before resources existed keep their fingerprint
             shape["resources"] = d["resources"]
-        out.append({"key": d["key"], "title": d.get("title", ""), "sig": hashlib.sha1(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()[:12]})
+        conds = conditions.conditions_of(document, d)
+        if conds:  # likewise only when it branches
+            shape["show_if"] = conds
+        row = {"key": d["key"], "title": d.get("title", ""), "sig": hashlib.sha1(json.dumps(shape, sort_keys=True, default=str).encode()).hexdigest()[:12]}
+        if d["key"] in hidden:
+            row["hidden"] = True
+        out.append(row)
     return out
 
 
 def diff(before: list[dict], after: list[dict]) -> dict:
-    """What a client would notice. Titles are of steps we wrote."""
+    """What a client would notice. Titles are of steps we wrote. A step that only came or went because of the client's own
+    answer (same fingerprint) isn't news; see the module notes."""
     b, a = {s["key"]: s for s in before}, {s["key"]: s for s in after}
-    added = [s["title"] for s in after if s["key"] not in b]
-    removed = [s["title"] for s in before if s["key"] not in a]
-    changed = [s["title"] for s in after if s["key"] in b and b[s["key"]]["sig"] != s["sig"]]
-    common = [s["key"] for s in before if s["key"] in a]
-    reordered = common != [s["key"] for s in after if s["key"] in b]
+    shown = lambda s: not s.get("hidden")  # noqa: E731
+    edited = lambda k: k in b and k in a and b[k]["sig"] != a[k]["sig"]  # noqa: E731
+    added = [s["title"] for s in after if shown(s) and (s["key"] not in b or (not shown(b[s["key"]]) and edited(s["key"])))]
+    removed = [s["title"] for s in before if shown(s) and (s["key"] not in a or (not shown(a[s["key"]]) and edited(s["key"])))]
+    changed = [s["title"] for s in after if shown(s) and s["key"] in b and shown(b[s["key"]]) and edited(s["key"])]
+    both = {k for k in b if k in a and shown(b[k]) and shown(a[k])}
+    common = [s["key"] for s in before if s["key"] in both]
+    reordered = common != [s["key"] for s in after if s["key"] in both]
     return {"added": added, "removed": removed, "changed": changed, "reordered": reordered}
 
 
@@ -181,7 +197,7 @@ def run_notices(sm: sessionmaker, settings: Settings, notifier: Notifier, now: d
                 db.rollback()
                 continue  # another run took it, or it was edited again meanwhile
             before = ob.client_seen_steps or []
-            d = diff(before, snapshot(ob.document))
+            d = diff(before, snapshot(ob.document, conditions.hidden_keys(ob)))
             ob.client_seen_steps = None
             if is_empty(d):
                 out["nothing_to_say"] += 1

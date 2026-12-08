@@ -131,11 +131,13 @@ function AdminStepCard({ id, step, contact, members, closed }: { id: string; ste
   }
 
   return (
-    <li className={`step step-${step.status}`}>
+    <li className={`step step-${step.status}${step.applies === false ? ' step-not-needed' : ''}`}>
       <button className="step-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="step-toggle-title">{step.title}</span>
         <span className="step-toggle-meta">
-          <StepBadge status={step.status} />
+          {step.applies === false
+            ? <span className="badge badge-skipped"><span aria-hidden="true">⑂</span> {step.not_applicable?.kind === 'waiting' ? 'Waiting on an answer' : 'Not needed'}</span>
+            : <StepBadge status={step.status} />}
           <span className="due">{step.type.replace('_', ' ')}</span>
           {step.visibility === 'internal' && <span className="badge">🔒 Internal. Never shown to the client</span>}
           {contact && <span className="due">For {contact.name}</span>}
@@ -149,6 +151,9 @@ function AdminStepCard({ id, step, contact, members, closed }: { id: string; ste
       {open && (
         <div className="step-panel">
           {error && <Banner kind="error">{error}</Banner>}
+          {step.applies === false && step.not_applicable && (
+            <p className="help">⑂ {step.not_applicable.reason} {step.not_applicable.kind === 'waiting' ? 'Until then the client doesn’t see it and it doesn’t hold anything up.' : 'The client doesn’t see it, nobody is reminded about it, and it doesn’t hold anything up. Anything already given on it is kept.'}</p>
+          )}
           <Schedule id={id} step={step} disabled={closed} />
           {members.length > 0 && (
             <TeamSelect label="Followed up by (our side)" value={step.team_assignee_id} members={members} disabled={follower.isPending}
@@ -230,7 +235,10 @@ export default function OnboardingDetail() {
   // The steps grouped by stage, in stage order (the server sends them in that order); steps outside a stage come last.
   const stages = o.stages ?? []
   const inStage = new Set(stages.map((st) => st.key))
-  const loose = o.steps.filter((s) => !inStage.has(s.section))
+  // A step an earlier answer leaves out (it branches) sits apart, so the stages show only what this client gets.
+  const applying = o.steps.filter((s) => s.applies !== false)
+  const setAside = o.steps.filter((s) => s.applies === false)
+  const loose = applying.filter((s) => !inStage.has(s.section))
   const card = (s: AdminStep) => <AdminStepCard key={s.id} id={id} step={s} contact={contacts.find((c) => c.id === s.assignee_contact_id)} members={members} closed={closed} />
 
   return (
@@ -238,7 +246,7 @@ export default function OnboardingDetail() {
       <ProgressBar progress={o.progress} />
       {stages.length > 0
         ? <StageTracker stages={stages.map((st) => ({ key: st.key, title: st.title, state: st.state, detail: `${st.progress.done}/${st.progress.total}` }))} />
-        : <StepTracker steps={o.steps} />}
+        : <StepTracker steps={applying} />}
       {members.length > 0 && (
         <div className="owner-row">
           <TeamSelect label="Looked after by" value={o.owner_member_id} members={members} disabled={owner.isPending}
@@ -268,13 +276,20 @@ export default function OnboardingDetail() {
       {stages.map((st, i) => (
         <section key={st.key} className={`section stage-section stage-section-${st.state}`} aria-labelledby={`stage-${st.key}`}>
           <StageHeader id={id} stage={st} index={i} previous={stages.slice(0, i).reverse().find((p) => p.signoff && p.state !== 'signed_off')} canSign={canSign} onError={setError} />
-          <ul className="steps">{o.steps.filter((s) => s.section === st.key).map(card)}</ul>
+          <ul className="steps">{applying.filter((s) => s.section === st.key).map(card)}</ul>
         </section>
       ))}
       {loose.length > 0 && (
         <section className="section" aria-labelledby="stage-none">
           <h2 id="stage-none">{stages.length ? 'Not in a stage' : 'Steps'}</h2>
           <ul className="steps">{loose.map(card)}</ul>
+        </section>
+      )}
+      {setAside.length > 0 && (
+        <section className="section" aria-labelledby="stage-not-needed">
+          <h2 id="stage-not-needed"><span aria-hidden="true">⑂</span> Not needed for this client{setAside.some((s) => s.not_applicable?.kind === 'waiting') ? ' (yet)' : ''}</h2>
+          <p className="help">These steps depend on an earlier answer. The client doesn’t see them and they don’t hold anything up. If the answer changes, they come back with anything already given on them.</p>
+          <ul className="steps">{setAside.map(card)}</ul>
         </section>
       )}
 

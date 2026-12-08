@@ -39,6 +39,7 @@ import httpx
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from . import conditions
 from . import models as m
 from .config import Settings
 from .redact import redact
@@ -120,8 +121,9 @@ def build_payload(db: Session, settings: Settings, ob: m.Onboarding, now: dt.dat
     answers: dict[str, dict] = {}
     files: list[dict] = []
     expires = now + dt.timedelta(seconds=FILE_LINK_SECONDS)
+    hidden = conditions.hidden_keys(ob)  # answers to a branch an earlier answer left out stay here
     for s in ob.steps:
-        if s.visibility != "client" or s.status == "skipped":
+        if s.visibility != "client" or s.status == "skipped" or s.key in hidden:
             continue
         config = defs.get(s.key, {}).get("config") or {}
         last = s.responses[-1] if s.responses else None

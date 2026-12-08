@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from . import conditions
 from . import models as m
 from . import stages as stages_mod
 from .aios import AiosClient, AiosError
@@ -198,7 +199,8 @@ def _reconcile(db: Session, settings: Settings, aios: AiosClient, org_id: str, o
         # One read per pass: finds a task whose creation reply was lost, notices a renamed step, and finds tasks of removed steps.
         existing: dict[str, dict] | None = {t["link"]: t for t in aios.list_tasks(pid) if t.get("link")} if ob.aios_project_id else None
         where = places(ob)
-        for s in stages_mod.ordered_steps(ob, list(ob.steps)):
+        live = conditions.live_steps(ob)  # a step an earlier answer leaves out has no task, or its task is closed below
+        for s in stages_mod.ordered_steps(ob, live):
             desired = STEP_TO_TASK[s.status]
             assignee = names.get(s.assignee_contact_id) if s.assignee_contact_id else None
             place = where.get(s.key)
@@ -251,14 +253,18 @@ def _reconcile(db: Session, settings: Settings, aios: AiosClient, org_id: str, o
                 changes += 1
 
         # A step or stage removed after sending leaves its task behind: close it rather than leave "Waiting on client" forever.
-        current = {step_link(settings, ob, s) for s in ob.steps}
+        # So does a step an earlier answer now leaves out; if the answer changes back, the pass above finds its task and reopens it.
+        current = {step_link(settings, ob, s) for s in live}
+        set_aside = {step_link(settings, ob, s): s for s in ob.steps if s not in live}
         prefix = f"{settings.app_url}/onboardings/{ob.id}#step-"
         stage_prefix = f"{settings.app_url}/onboardings/{ob.id}#stage-"
         for link, t in list((existing or {}).items()):
             gone = (link.startswith(prefix) and link not in current) or (link.startswith(stage_prefix) and link not in wanted_stages)
             if gone and t.get("status") != "done":
-                label = "(Removed from the onboarding)" if link.startswith(prefix) else "(No longer needs a sign-off)"
+                label = "(Not needed)" if link in set_aside else "(Removed from the onboarding)" if link.startswith(prefix) else "(No longer needs a sign-off)"
                 aios.patch_task(t["id"], {"status": "done", "title": f"{label} {t.get('title', '')}"[:200]})
+                if link in set_aside:
+                    set_aside[link].aios_status = "done"  # so it is patched back when the step applies again
                 changes += 1
 
         db.execute(update(m.Onboarding).where(m.Onboarding.id == ob.id, m.Onboarding.synced_version < version).values(synced_version=version))

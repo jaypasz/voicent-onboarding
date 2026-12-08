@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import models as m
-from . import audit, branding, changes, notifications, provision, stage_notices, stages
+from . import audit, branding, changes, conditions, notifications, provision, stage_notices, stages
 from .errors import Conflict, Invalid, NotFound
 from .redact import redact
 from .steps import registry
@@ -279,7 +279,12 @@ def list_team_steps(db: Session, org_id: str, *, assignee_id: str | None = None,
     if assignee_id:
         q = q.where(m.Step.team_assignee_id == assignee_id)
     out = []
+    hidden: dict[str, set[str]] = {}
     for step, ob in db.execute(q):
+        if ob.id not in hidden:
+            hidden[ob.id] = conditions.hidden_keys(ob)
+        if step.key in hidden[ob.id]:
+            continue  # an earlier answer left it out, so there is nothing to do
         finished = step.status in ("done", "skipped")
         if done is not None and finished != done:
             continue
@@ -643,7 +648,7 @@ def update_onboarding_steps(db: Session, org_id: str, onboarding_id: str, *, sec
     if etag is not None and etag != document_etag(ob.document):
         raise Conflict("These steps were changed by someone else after you opened them. Reload to see their changes, then make yours again.")
     sent = ob.status != "draft"
-    seen_before = changes.snapshot(ob.document)
+    seen_before = changes.snapshot(ob.document, conditions.hidden_keys(ob))
     before_doc = copy.deepcopy(ob.document)
     doc = _with_steps(ob.document, sections, steps)
     wanted = {d["key"]: d for d in doc["steps"]}
@@ -697,7 +702,7 @@ def _reconcile_status(db: Session, ob: m.Onboarding) -> None:
     """After steps were added or removed: a finished onboarding that gained an open step is active again (a delivery to
     Voicent-App already made stays made; provision.queue never sends twice), and an active one with nothing left to do is finished.
     Editing is not client activity, so the quiet-client timer is left alone."""
-    if ob.status == "completed" and (any(s.status not in ("done", "skipped") for s in ob.steps) or not stages.all_signed_off(ob)):
+    if ob.status == "completed" and (any(s.status not in ("done", "skipped") for s in conditions.live_steps(ob)) or not stages.all_signed_off(ob)):
         ob.status, ob.completed_at = "active", None
         audit.record(db, ob.org_id, "onboarding.reopened", "Active again: the edit left something to do.", onboarding=ob, by=audit.SYSTEM)
     else:
@@ -800,6 +805,9 @@ def latest_response(step: m.Step) -> m.Response | None:
 def submit_step(db: Session, org_id: str, onboarding_id: str, key: str, data, *, submitted_by: str, actor_kind: str = "admin", storage=None) -> m.Step:
     """Record an answer as a new revision and move the step to whatever the type says it now is."""
     ob, step = _step(db, org_id, onboarding_id, key)
+    hidden_before = conditions.hidden_keys(ob)
+    if actor_kind == "client" and step.key in hidden_before:
+        raise Conflict("This step can't be changed right now.")  # the portal already answers 404; this is the rule itself
     if actor_kind == "client" and (ob.status != "active" or step.visibility != "client"):
         raise Conflict("This step can't be changed right now.")
     if actor_kind == "client" and step.key in stages.locked_keys(ob):
@@ -822,7 +830,7 @@ def submit_step(db: Session, org_id: str, onboarding_id: str, key: str, data, *,
     if actor_kind == "client":
         ob.attention = None  # they're back, so whatever was worrying us isn't true any more
         notifications.client_answered(db, ob, step, submitted_by)
-    _after_change(db, ob)
+    _after_change(db, ob, hidden_before)
     return step
 
 
@@ -890,9 +898,10 @@ def complete_step(db: Session, org_id: str, onboarding_id: str, key: str) -> m.S
     ob, step = _step(db, org_id, onboarding_id, key)
     if ob.status in ("completed", "archived"):
         raise Conflict(f"This onboarding is {ob.status}.")
+    hidden_before = conditions.hidden_keys(ob)
     audit.record(db, org_id, "step.completed", f"Marked “{step.title}” done.", onboarding=ob, step_key=key, details={"from": step.status})
     _set_step_status(ob, step, "done")
-    _after_change(db, ob)
+    _after_change(db, ob, hidden_before)
     return step
 
 
@@ -900,9 +909,10 @@ def skip_step(db: Session, org_id: str, onboarding_id: str, key: str) -> m.Step:
     ob, step = _step(db, org_id, onboarding_id, key)
     if ob.status in ("completed", "archived"):
         raise Conflict(f"This onboarding is {ob.status}.")
+    hidden_before = conditions.hidden_keys(ob)
     audit.record(db, org_id, "step.skipped", f"Skipped “{step.title}”.", onboarding=ob, step_key=key, details={"from": step.status})
     _set_step_status(ob, step, "skipped")
-    _after_change(db, ob)
+    _after_change(db, ob, hidden_before)
     return step
 
 
@@ -910,12 +920,13 @@ def reopen_step(db: Session, org_id: str, onboarding_id: str, key: str) -> m.Ste
     ob, step = _step(db, org_id, onboarding_id, key)
     if ob.status == "archived":
         raise Conflict("This onboarding is archived.")
+    hidden_before = conditions.hidden_keys(ob)
     audit.record(db, org_id, "step.reopened", f"Reopened “{step.title}”.", onboarding=ob, step_key=key, details={"from": step.status})
     _set_step_status(ob, step, "in_progress" if step.responses else "pending")
     if ob.status == "completed":
         ob.status, ob.completed_at = "active", None
         audit.record(db, org_id, "onboarding.reopened", "Active again: a step was reopened.", onboarding=ob, by=audit.SYSTEM)
-    _after_change(db, ob)
+    _after_change(db, ob, hidden_before)
     return step
 
 
@@ -924,10 +935,12 @@ def _set_step_status(ob: m.Onboarding, step: m.Step, status: str) -> None:
     step.completed_at = now() if status in ("done", "skipped") else None
 
 
-def _after_change(db: Session, ob: m.Onboarding) -> None:
+def _after_change(db: Session, ob: m.Onboarding, hidden_before: set[str] | None = None) -> None:
     ob.last_activity_at = now()
     ob.sync_version += 1  # AIOS needs to hear about this
     db.flush()
+    if hidden_before is not None:
+        _note_branch_change(db, ob, hidden_before)
     for st in stages.stages(ob):
         if st.state == "ready":
             notifications.stage_ready(db, ob, st.key, st.title)
@@ -935,10 +948,26 @@ def _after_change(db: Session, ob: m.Onboarding) -> None:
     db.flush()
 
 
+def _note_branch_change(db: Session, ob: m.Onboarding, hidden_before: set[str]) -> None:
+    """An answer changed which steps apply (conditions.py): record which ones, by title. Answers set aside are kept."""
+    hidden_now = conditions.hidden_keys(ob)
+    if hidden_now == hidden_before:
+        return
+    titles = {d["key"]: d["title"] for d in ob.document["steps"]}
+    order = [d["key"] for d in ob.document["steps"]]
+    needed = [titles[k] for k in order if k in hidden_before - hidden_now]
+    dropped = [titles[k] for k in order if k in hidden_now - hidden_before]
+    listed = lambda xs: ", ".join(f"“{x}”" for x in xs[:8]) + (f" and {len(xs) - 8} more" if len(xs) > 8 else "")  # noqa: E731
+    parts = ([f"now needed: {listed(needed)}"] if needed else []) + ([f"no longer needed: {listed(dropped)}"] if dropped else [])
+    audit.record(db, ob.org_id, "onboarding.branch_changed", "That answer changed which steps apply; " + "; ".join(parts) + ".", onboarding=ob, by=audit.SYSTEM,
+                 details={"now_needed": [k for k in order if k in hidden_before - hidden_now], "no_longer_needed": [k for k in order if k in hidden_now - hidden_before]})
+
+
 def _complete_if_finished(db: Session, ob: m.Onboarding) -> None:
-    if ob.status == "active" and ob.steps and all(s.status in ("done", "skipped") for s in ob.steps) and stages.all_signed_off(ob):
+    live = conditions.live_steps(ob)
+    if ob.status == "active" and live and all(s.status in ("done", "skipped") for s in live) and stages.all_signed_off(ob):
         ob.status, ob.completed_at = "completed", now()
-        audit.record(db, ob.org_id, "onboarding.completed", "Finished: every step is done or skipped and every stage signed off.", onboarding=ob, by=audit.SYSTEM)
+        audit.record(db, ob.org_id, "onboarding.completed", "Finished: every step that applies is done or skipped and every stage signed off.", onboarding=ob, by=audit.SYSTEM)
         if ob.client_id:  # wait for, then re-read, a payment being marked at this moment (see set_client_paying)
             db.scalar(select(m.Client).where(m.Client.id == ob.client_id).with_for_update().execution_options(populate_existing=True))
         provision.queue(ob, ob.completed_at)  # sent after the response by provision.kick, or by the timer

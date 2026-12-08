@@ -142,9 +142,9 @@ def test_step_types_endpoint_lists_all_nine_with_availability(client):
 
 
 def test_install_presets_is_idempotent_and_leaves_edits_alone(client):
-    assert sorted(client.post("/api/templates/install-presets").json()["added"]) == ["agency", "blank", "msp", "trades"]
+    assert sorted(client.post("/api/templates/install-presets").json()["added"]) == ["agency", "blank", "msp", "trades", "voice-agent-kickoff"]
     assert client.post("/api/templates/install-presets").json()["added"] == []
-    assert len(client.get("/api/templates").json()) == 4
+    assert len(client.get("/api/templates").json()) == 5
 
 
 def test_pause_resume_archive(client):

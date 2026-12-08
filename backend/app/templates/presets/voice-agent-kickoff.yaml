@@ -1,0 +1,574 @@
+name: Voice agent kick-off
+slug: voice-agent-kickoff
+description: >-
+  Turns a signed SOW into build-ready specs for an outbound agent, an inbound agent, or both:
+  the client answers the flow and setup questions before the kick-off call, we close the
+  gaps on the call, then design, build, test and go live. Only the agents the client picks
+  in "How we'll work together" are shown; business details are asked once.
+layout: checklist
+nudge_after_days: 3
+sections:
+  - {key: prep, title: Before the kick-off, signoff: false}
+  - key: outbound
+    title: Outbound agent
+    signoff: false
+    show_if: {step: project_setup, field: solutions, any_of: ["Outbound (we call leads)"]}
+  - key: inbound
+    title: Inbound agent
+    signoff: false
+    show_if: {step: project_setup, field: solutions, any_of: ["Inbound (customer service or receptionist)"]}
+  - {key: technical, title: Your business and systems, signoff: false}
+  - {key: kickoff, title: Kick-off call}
+  - {key: build, title: Design and build}
+  - {key: launch, title: Testing and go-live}
+steps:
+  # ------------------------------------------------------------------ before the kick-off
+  - key: prep_sow_review
+    type: task
+    title: Review the SOW and prepare the agenda
+    section: prep
+    due_offset_days: 1
+    config:
+      audience: team
+      instructions: >-
+        Fill in what the SOW already answers, then turn the gaps into the call agenda.
+        The goal of the call is to turn high-level requirements into specific build
+        instructions: conversation flows, decision points and integrations.
+      checklist:
+        - Read the SOW and note what it already answers for each flow
+        - Check the client's answers in this onboarding against the SOW
+        - List the open questions for each flow and for technical setup
+        - Build the kick-off call agenda from the open questions
+  - key: project_setup
+    type: form
+    title: How we'll work together
+    section: prep
+    assignee_role: owner
+    due_offset_days: 2
+    config:
+      intro: A few things to agree before we start, so nothing gets lost between us.
+      fields:
+        - {key: solutions, label: "Which voice agents are we building?", type: multiselect, required: true, options: ["Outbound (we call leads)", "Inbound (customer service or receptionist)"], help: "Pick both if you want one of each. We'll only ask about the ones you pick."}
+        - {key: channel, label: "Where should we talk day to day?", type: select, required: true, options: [Slack, Email, WhatsApp, Microsoft Teams, Other]}
+        - {key: check_ins, label: "How often should we check in?", type: select, options: [Twice a week, Weekly, Every two weeks, Only at milestones]}
+        - {key: approvers, label: "Who approves scripts, flows and go-live?", type: text, required: true, help: "Name and role. If more than one person must agree, list them all."}
+        - {key: emergency_contact, label: "Who do we call if something urgent comes up?", type: text, help: "Name and phone number."}
+        - {key: file_sharing, label: "Where do you prefer to share files and documents?", type: select, options: [Google Drive, Dropbox, OneDrive or SharePoint, Notion, Email attachments, Other]}
+  - key: sow_documents
+    type: upload
+    title: SOW and existing materials
+    section: prep
+    assignee_role: owner
+    due_offset_days: 2
+    config:
+      prompt: The signed SOW, plus anything that helps us sound like you today (call scripts, FAQs, brochures, recordings of good calls).
+      accept: [pdf, docx, png, jpg, jpeg]
+      min_files: 0
+      max_files: 10
+  - key: kickoff_booking
+    type: book_call
+    title: Book the kick-off call
+    section: prep
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      url: https://example.com/book
+      duration_minutes: 60
+      instructions: Answer what you can in the steps below first. Anything you leave blank we'll cover on the call.
+
+  # ------------------------------------------------------------------ outbound agent
+  - key: out_greeting
+    type: form
+    title: "Outbound: intro and greeting"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      intro: How the agent opens the call. Skip anything you'd rather talk through on the kick-off call.
+      fields:
+        - {key: agent_name, label: "What should the agent be called?", type: text}
+        - {key: company_intro, label: "How should it introduce your company?", type: textarea}
+        - {key: opening_line, label: "Opening line or hook", type: textarea}
+        - {key: call_purpose, label: "How should it explain why it's calling?", type: textarea}
+        - {key: tone, label: "Tone and personality", type: multiselect, options: [Warm, Professional, Upbeat, Calm, Direct, Casual]}
+  - key: out_qualification
+    type: form
+    title: "Outbound: lead qualification"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: known_info, label: "What do we already know about each lead?", type: textarea, help: "For example: name, service wanted, source (ad, web form, list)."}
+        - {key: required_questions, label: "Questions the agent must ask", type: textarea}
+        - {key: optional_questions, label: "Questions that are nice to ask", type: textarea}
+        - {key: disqualifiers, label: "What disqualifies a lead?", type: textarea}
+        - {key: depth, label: "How much qualifying before moving to the next step?", type: select, options: ["Light: one or two questions", "Medium: the key questions", "Deep: full qualification"]}
+  - key: out_cta
+    type: form
+    title: "Outbound: call to action"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: primary_goal, label: "What should the call end with?", type: select, options: [Book an appointment, Transfer to a person, Either depending on the lead]}
+        - {key: appointment_type, label: "What kind of appointment?", type: text, help: "For example: discovery call, demo, consultation, site visit."}
+        - {key: appointment_with, label: "Who are appointments booked with?", type: text}
+        - {key: booking_info, label: "What do we need to collect to book?", type: textarea}
+        - {key: transfer_when, label: "When should the agent transfer instead of booking?", type: textarea}
+        - {key: calendar, label: "Which calendar do you book into?", type: select, options: [Google Calendar, Outlook, Calendly, GoHighLevel, Cal.com, Other]}
+  - key: out_objections
+    type: form
+    title: "Outbound: objection handling"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: common_objections, label: "What objections do you hear most?", type: textarea}
+        - {key: objection_scripts, label: "How do you answer price, timing and \"not the decision maker\"?", type: textarea}
+        - {key: transfer_objections, label: "Which objections should go to a person?", type: textarea}
+        - {key: push_or_back_off, label: "When should the agent push, and when should it back off?", type: textarea}
+        - {key: unresolved_follow_up, label: "What happens after an objection we couldn't resolve?", type: textarea}
+  - key: out_close
+    type: form
+    title: "Outbound: close and follow-up"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: confirm_details, label: "What should the agent read back to confirm the appointment?", type: textarea}
+        - {key: confirmation_channel, label: "How should we send the confirmation?", type: multiselect, options: [SMS, Email, Calendar invite]}
+        - {key: no_appointment, label: "What happens if no appointment is set?", type: textarea}
+        - {key: follow_up, label: "Follow-up timing and method", type: textarea}
+        - {key: sign_off, label: "How should the agent end the call?", type: textarea}
+  - key: out_escalations
+    type: form
+    title: "Outbound: escalations and edge cases"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: immediate_transfer, label: "When should the agent transfer to a person straight away?", type: textarea}
+        - {key: hostile, label: "How should it handle hostile or unresponsive people?", type: textarea}
+        - {key: calendar_down, label: "What if the calendar can't be reached?", type: textarea}
+        - {key: gatekeepers, label: "How should it handle gatekeepers?", type: textarea}
+        - {key: do_not_call, label: "How do you manage your Do Not Call list?", type: textarea}
+
+  - key: out_setup
+    type: form
+    title: "Outbound: numbers, calling hours and leads"
+    section: outbound
+    assignee_role: owner
+    due_offset_days: 4
+    config:
+      fields:
+        - {key: lead_source, label: "Where do the leads come from, and how do they reach us?", type: textarea, help: "For example: Facebook ads into GoHighLevel, a web form, an uploaded list."}
+        - {key: caller_id, label: "Which number should the agent call from?", type: select, options: [Use one of our existing numbers, Get a new local number, Not sure yet]}
+        - {key: calling_hours, label: "When may the agent call?", type: textarea, help: "Days, hours, and the time zones of the people being called."}
+        - {key: speed_to_lead, label: "How soon after a lead comes in should it call?", type: select, options: [Within a minute, Within 5 minutes, Within an hour, Same day, On a schedule we set]}
+        - {key: attempts, label: "How many attempts, and how far apart?", type: textarea}
+        - {key: volume, label: "Roughly how many leads a day?", type: select, options: [Under 20, 20 to 100, 100 to 500, Over 500]}
+        - {key: transfer_to, label: "Who takes live transfers from this agent?", type: textarea, help: "Name, role and phone number."}
+
+  # ------------------------------------------------------------------ inbound agent
+  - key: in_greeting
+    type: form
+    title: "Inbound: greeting"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      intro: How the agent answers the phone. Skip anything you'd rather talk through on the kick-off call.
+      fields:
+        - {key: agent_name, label: "What should the agent be called?", type: text}
+        - {key: greeting, label: "How should it greet callers?", type: textarea}
+        - {key: how_can_i_help, label: "How should it ask what the caller needs?", type: textarea}
+        - {key: hours_message, label: "What should it say about your hours and availability?", type: textarea}
+        - {key: tone, label: "Tone and personality", type: multiselect, options: [Warm, Professional, Upbeat, Calm, Direct, Casual]}
+  - key: in_needs
+    type: form
+    title: "Inbound: why people call"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: call_reasons, label: "What are the main reasons people call?", type: textarea, help: "One per line, most common first."}
+        - {key: routing_categories, label: "Which of those should be handled differently?", type: textarea}
+        - {key: answer_directly, label: "Which questions can the agent answer itself?", type: textarea}
+        - {key: scripted_answers, label: "Answers that must use exact wording", type: textarea}
+        - {key: needs_a_person, label: "Topics that always need a person", type: textarea}
+  - key: in_routing
+    type: form
+    title: "Inbound: information and routing"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: provide_directly, label: "What information can the agent give out?", type: textarea}
+        - {key: self_service, label: "Self-service options to offer callers", type: textarea, help: "For example: online booking, a payment link, an order tracker."}
+        - {key: inform_or_route, label: "When should it answer, and when should it route the call?", type: textarea}
+        - {key: sms_links, label: "Links or resources to text to callers", type: textarea}
+  - key: in_resolution
+    type: form
+    title: "Inbound: appointments, transfers and messages"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: bookable, label: "What can the agent book?", type: textarea}
+        - {key: transfer_destinations, label: "Where should each kind of call be transferred?", type: textarea, help: "For example: billing to accounts, emergencies to the on-call phone."}
+        - {key: transfer_or_message, label: "When should it transfer, and when should it take a message?", type: textarea}
+        - {key: required_info, label: "What must it collect before booking or transferring?", type: textarea}
+        - {key: voicemail, label: "If nobody picks up a transfer", type: select, options: [Take a message, Send to voicemail, Book a callback, Try another number]}
+  - key: in_close
+    type: form
+    title: "Inbound: follow-up and close"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: after_call, label: "What should the caller receive after the call?", type: textarea}
+        - {key: next_steps, label: "How should the agent confirm next steps?", type: textarea}
+        - {key: messages, label: "How should messages be taken and passed on?", type: textarea}
+        - {key: callbacks, label: "Should the agent schedule callbacks? How?", type: textarea}
+        - {key: sign_off, label: "How should the agent end the call?", type: textarea}
+  - key: in_escalations
+    type: form
+    title: "Inbound: escalations and edge cases"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 3
+    config:
+      fields:
+        - {key: supervisor, label: "When should a call go to a manager?", type: textarea}
+        - {key: upset_callers, label: "How should it handle frustrated or upset callers?", type: textarea}
+        - {key: after_hours, label: "What happens after hours?", type: textarea}
+        - {key: emergencies, label: "What counts as an emergency, and what should happen?", type: textarea}
+        - {key: system_down, label: "What if your systems are down?", type: textarea}
+
+  - key: in_setup
+    type: form
+    title: "Inbound: numbers, hours and call volume"
+    section: inbound
+    assignee_role: owner
+    due_offset_days: 4
+    config:
+      fields:
+        - {key: numbers, label: "Which numbers should the agent answer?", type: textarea}
+        - {key: forwarding, label: "How should calls reach the agent?", type: select, options: [Forward our existing number, Use a new number, Not sure yet]}
+        - {key: agent_hours, label: "When should the agent answer?", type: select, options: [Around the clock, Only after hours, Only during business hours, "When we don't pick up", Custom]}
+        - {key: custom_hours, label: "If custom, which hours?", type: text}
+        - {key: volume, label: "Roughly how many calls a day?", type: select, options: [Under 20, 20 to 100, 100 to 500, Over 500]}
+
+  # ------------------------------------------------------------------ your business and systems
+  - key: phone_sms
+    type: form
+    title: Phone system and SMS
+    section: technical
+    assignee_role: it
+    due_offset_days: 4
+    config:
+      fields:
+        - {key: phone_system, label: "What phone system do you use today?", type: text}
+        - {key: sms, label: "Should the agent send text messages?", type: select, options: ["Yes", "No", Not sure yet]}
+        - {key: recording, label: "Should calls be recorded?", type: select, options: ["Yes", "No", Not sure yet]}
+        - {key: other_tools, label: "Other communication tools we need to work with", type: textarea}
+  - key: links_resources
+    type: form
+    title: Links and resources to send
+    section: technical
+    assignee_role: owner
+    due_offset_days: 4
+    config:
+      fields:
+        - {key: links, label: "Links the agent may text during a call", type: textarea, help: "One per line, with what each is for."}
+        - {key: caller_info_types, label: "What kinds of information do callers ask for?", type: textarea}
+        - {key: location_resources, label: "Location- or service-specific pages", type: textarea}
+  - key: transfer_contacts
+    type: form
+    title: Transfer contacts and routing
+    section: technical
+    assignee_role: owner
+    due_offset_days: 4
+    config:
+      fields:
+        - {key: contacts, label: "Who takes transfers, and for what?", type: textarea, required: true, help: "Name, role, phone number and the kinds of calls each person takes."}
+        - {key: escalation_order, label: "Escalation order if the first person doesn't answer", type: textarea}
+        - {key: transfer_style, label: "Warm or cold transfers?", type: select, options: ["Warm (agent introduces the caller)", "Cold (straight through)", Depends on the call]}
+  - key: knowledge_base
+    type: form
+    title: Knowledge base and scripted answers
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      fields:
+        - {key: kb_topics, label: "What should the agent know and answer?", type: textarea}
+        - {key: exact_language, label: "Anything it must say word for word?", type: textarea, help: "For example: legal disclaimers, pricing wording."}
+        - {key: boundaries, label: "Where should it stop and hand over to a person?", type: textarea}
+        - {key: never_say, label: "Anything it must never say?", type: textarea}
+  - key: knowledge_files
+    type: upload
+    title: Knowledge base documents
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      prompt: FAQs, price lists, service menus, policies, anything the agent should learn from.
+      accept: [pdf, docx, png, jpg, jpeg]
+      min_files: 0
+      max_files: 20
+  - key: crm_integration
+    type: form
+    title: CRM and system integration
+    section: technical
+    assignee_role: it
+    due_offset_days: 5
+    config:
+      intro: Please don't paste passwords or API keys here. We'll set up access with you safely.
+      fields:
+        - {key: crm, label: "Which CRM or system should the agent update?", type: select, options: [GoHighLevel, HubSpot, Salesforce, Zoho, Pipedrive, ServiceTitan, None, Other]}
+        - {key: other_systems, label: "Any other systems it needs to connect to?", type: textarea}
+        - {key: data_to_capture, label: "What should be captured from each call, and where should it go?", type: textarea}
+        - {key: required_fields, label: "Required fields to create a lead or contact", type: textarea}
+        - {key: integration_platform, label: "Do you use an integration platform?", type: select, options: [Zapier, Make, n8n, None, Other]}
+        - {key: tech_contact, label: "Who can give us access? (name and email)", type: text}
+  - key: notifications_reporting
+    type: form
+    title: Notifications and reporting
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      fields:
+        - {key: notify_how, label: "How should your team hear about calls?", type: multiselect, options: [Email, SMS, Slack, CRM task, Dashboard only]}
+        - {key: timing, label: "When?", type: select, options: [After every call, Daily summary, Weekly summary]}
+        - {key: urgent_triggers, label: "What needs immediate attention?", type: textarea}
+        - {key: reporting, label: "What reporting or dashboards do you want?", type: textarea}
+  - key: operating_parameters
+    type: form
+    title: Business hours and holidays
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      fields:
+        - {key: business_hours, label: "Your business hours", type: textarea}
+        - {key: time_zone, label: "Your time zone", type: text}
+        - {key: holidays, label: "Holidays and special dates", type: textarea}
+  - key: twilio_profile
+    type: form
+    title: Business details for phone number registration
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      intro: Carriers require these to register the numbers the agent calls and texts from. Use your details exactly as registered.
+      fields:
+        - {key: legal_name, label: "Legal business name", type: text, required: true}
+        - {key: address, label: "Physical business address", type: textarea, required: true}
+        - {key: identity, label: "Business identity", type: select, required: true, options: [Direct customer, ISV / reseller / partner]}
+        - {key: business_type, label: "Business type", type: select, required: true, options: [Sole proprietorship, Partnership, LLC, Corporation, Non-profit, Other]}
+        - {key: registration_type, label: "Registration number type", type: select, required: true, options: [EIN (US), Business number (Canada), Company number (UK), Other]}
+        - {key: registration_number, label: "Registration number", type: text, required: true}
+        - {key: industry, label: "Industry", type: text, required: true}
+        - {key: website, label: "Website", type: url, required: true}
+        - {key: regions, label: "Regions you operate in", type: multiselect, required: true, options: [USA and Canada, Europe, Latin America, Asia Pacific, Africa, Middle East]}
+  - key: project_logistics
+    type: form
+    title: Timeline and project setup
+    section: technical
+    assignee_role: owner
+    due_offset_days: 5
+    config:
+      fields:
+        - {key: go_live_target, label: "When would you like to go live?", type: date}
+        - {key: hard_deadlines, label: "Any hard deadlines we should know about?", type: textarea}
+        - {key: accounts_needed, label: "Accounts we'll need you to create or share", type: textarea}
+        - {key: test_first, label: "Do you want a test version before going live?", type: select, options: ["Yes", "No", Not sure]}
+
+  # ------------------------------------------------------------------ kick-off call
+  - key: run_kickoff
+    type: task
+    title: Run the kick-off call
+    section: kickoff
+    due_offset_days: 5
+    config:
+      audience: team
+      instructions: >-
+        Goal: clarify conversation flows, decision points and integrations so the SOW
+        becomes specific build instructions. Walk the open questions from the prep task;
+        record the answers on the client's steps.
+      checklist:
+        - "Agree the communication channel, check-ins, approvals and escalation path"
+        - "Outbound intro: agent identity, tone, purpose of the call"
+        - "Outbound qualification: what we know, what to ask, disqualifiers"
+        - "Outbound CTA: appointment or transfer, calendar integration"
+        - "Outbound objections: common ones, scripts, when to transfer"
+        - "Outbound close: confirm details, send confirmation, end the call"
+        - "Outbound escalations: transfer triggers, hostile callers, Do Not Call"
+        - "Inbound greeting: identity, tone, availability"
+        - "Inbound needs: caller purpose, knowledge base or transfer"
+        - "Inbound routing: what the agent answers, SMS links"
+        - "Inbound appointments and transfers: booking rules, destinations"
+        - "Inbound close: next steps, messages, callbacks"
+        - "Inbound escalations: manager transfer, upset callers, emergencies"
+        - "Phone and SMS setup and forwarding plan"
+        - "Transfer contacts and routing rules"
+        - "CRM integration: fields and APIs"
+        - "Notifications and reporting preferences"
+        - "Operating hours and call volume"
+        - "Timeline and environment setup"
+  - key: post_call_summary
+    type: task
+    title: Send the post-call summary
+    section: kickoff
+    due_offset_days: 6
+    config:
+      audience: team
+      instructions: Send the client a summary with action items on both sides, outstanding questions and the confirmed timeline.
+      checklist:
+        - "List what the client will send us"
+        - "List what we will send the client"
+        - "Content still needed: knowledge base Q&A, scripts, routing contacts, SMS links"
+        - "Technical setup needed: phone, CRM, SMS, dashboards"
+        - "Write down the outstanding questions"
+        - "Confirm the project timeline"
+
+  # ------------------------------------------------------------------ design and build
+  - key: figma_diagram
+    type: task
+    title: Create the call-flow diagram
+    section: build
+    due_offset_days: 9
+    config:
+      audience: team
+      instructions: Draw every path the agent can take in Figma, then add the link to the "Approve the call flow" step before the client reviews it.
+      checklist:
+        - Draw the flow of each agent the client picked
+        - Mark every transfer, booking and escalation point
+        - Add the Figma link to each agent's approval step
+  - key: flow_approval_outbound
+    type: approval
+    title: Approve the outbound call flow
+    section: build
+    assignee_role: owner
+    due_offset_days: 12
+    show_if: {step: project_setup, field: solutions, any_of: ["Outbound (we call leads)"]}
+    config:
+      prompt: Walk through each path the outbound agent can take. Approve it, or tell us what should change.
+      deliverable:
+        kind: text
+        text: Your outbound call-flow diagram is linked on this step. It shows every path the agent can take, including when it books, transfers or backs off.
+  - key: flow_approval_inbound
+    type: approval
+    title: Approve the inbound call flow
+    section: build
+    assignee_role: owner
+    due_offset_days: 12
+    show_if: {step: project_setup, field: solutions, any_of: ["Inbound (customer service or receptionist)"]}
+    config:
+      prompt: Walk through each path the inbound agent can take. Approve it, or tell us what should change.
+      deliverable:
+        kind: text
+        text: Your inbound call-flow diagram is linked on this step. It shows every path a caller can take, including when the agent answers, books, transfers or takes a message.
+  - key: dev_environment
+    type: task
+    title: Set up the development environment and test accounts
+    section: build
+    due_offset_days: 10
+    config:
+      audience: team
+      checklist:
+        - Create the development workspace
+        - Create the test accounts
+        - Create the phone number account and submit the business registration
+  - key: technical_build
+    type: task
+    title: Technical setup
+    section: build
+    due_offset_days: 14
+    config:
+      audience: team
+      checklist:
+        - Phone system integration and forwarding
+        - CRM integration and API connections
+        - SMS service setup
+        - Knowledge base and scripted responses loaded
+        - Transfer routing and contacts configured
+        - Dashboard or reporting set up (if chosen)
+
+  # ------------------------------------------------------------------ testing and go-live
+  - key: testing
+    type: task
+    title: Test and refine
+    section: launch
+    due_offset_days: 18
+    config:
+      audience: team
+      checklist:
+        - Test every outbound path
+        - Test every inbound path
+        - Test transfers, bookings and confirmations
+        - Test after-hours and edge cases
+        - Fix what testing found
+  - key: test_calls_outbound
+    type: task
+    title: Take a few outbound test calls
+    section: launch
+    assignee_role: owner
+    due_offset_days: 19
+    show_if: {step: project_setup, field: solutions, any_of: ["Outbound (we call leads)"]}
+    config:
+      audience: client
+      instructions: We'll have the agent call you as if you were a new lead. Answer like a real prospect would, and tell us anything that sounds off.
+      checklist:
+        - Take at least three test calls
+        - Push back with one of your most common objections
+        - Tell us what should change (or that it's ready)
+  - key: test_calls_inbound
+    type: task
+    title: Make a few inbound test calls
+    section: launch
+    assignee_role: owner
+    due_offset_days: 19
+    show_if: {step: project_setup, field: solutions, any_of: ["Inbound (customer service or receptionist)"]}
+    config:
+      audience: client
+      instructions: Call the test number like a real customer would, and tell us anything that sounds off.
+      checklist:
+        - Make at least three test calls
+        - Try one of your trickiest real-world questions
+        - Tell us what should change (or that it's ready)
+  - key: go_live_outbound
+    type: approval
+    title: Approve the outbound agent going live
+    section: launch
+    assignee_role: owner
+    due_offset_days: 21
+    show_if: {step: project_setup, field: solutions, any_of: ["Outbound (we call leads)"]}
+    config:
+      prompt: Once you're happy with the test calls, approve and we'll start calling your leads.
+      deliverable:
+        kind: text
+        text: The outbound agent starts calling with the flow, calling hours and transfers you approved. We'll watch the first calls closely and adjust anything that needs it.
+  - key: go_live_inbound
+    type: approval
+    title: Approve the inbound agent going live
+    section: launch
+    assignee_role: owner
+    due_offset_days: 21
+    show_if: {step: project_setup, field: solutions, any_of: ["Inbound (customer service or receptionist)"]}
+    config:
+      prompt: Once you're happy with the test calls, approve and we'll switch the agent on.
+      deliverable:
+        kind: text
+        text: The inbound agent starts answering with the flow, hours and routing you approved. We'll watch the first calls closely and adjust anything that needs it.
