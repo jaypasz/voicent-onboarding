@@ -13,6 +13,8 @@ import OnboardingPreviewPage from './admin/OnboardingPreviewPage'
 import OnboardingStepsPage from './admin/OnboardingStepsPage'
 import OnboardingsPage from './admin/OnboardingsPage'
 import NotificationsPage from './admin/NotificationsPage'
+import InboxPage from './admin/InboxPage'
+import ConversationPage from './admin/ConversationPage'
 import SettingsPage from './admin/SettingsPage'
 import TeamPage from './admin/TeamPage'
 import TemplateBuilderPage from './admin/TemplateBuilderPage'
@@ -56,6 +58,8 @@ export default function App() {
             <Route path="team" element={<TeamPage />} />
             <Route path="audit" element={<AuditLogPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
+            <Route path="inbox" element={<InboxPage />} />
+            <Route path="inbox/:clientId" element={<ConversationPage />} />
             <Route path="*" element={<main className="narrow"><h1>Not found</h1></main>} />
           </Route>
         </Routes>

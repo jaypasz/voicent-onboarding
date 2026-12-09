@@ -21,6 +21,7 @@ from .provision import Sender as ProvisionSender
 from .ratelimit import RateLimiter
 from .routers import audit as audit_routes
 from .routers import clients, health, onboardings, org, portal, tasks, team, templates
+from .routers import inbox as inbox_routes
 from .storage import Storage
 from .voicent_directory import CachedDirectory, VoicentDirectory
 
@@ -73,7 +74,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["Authorization", "Content-Type", "X-Org-Id"],
     )
 
-    for r in (health.router, org.router, audit_routes.router, team.router, clients.router, tasks.router, templates.router, onboardings.router, portal.router):
+    for r in (health.router, org.router, audit_routes.router, team.router, clients.router, tasks.router, templates.router, onboardings.router,
+              portal.router, inbox_routes.router, inbox_routes.hooks):
         app.include_router(r, prefix="/api")
     _serve_frontend(app, settings.static_dir)
 

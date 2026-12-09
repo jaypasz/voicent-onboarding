@@ -17,7 +17,7 @@ const settings = (over = {}) => ({
 })
 
 function renderAt(path = '/', orgs = [ORG]) {
-  const fetched = mockFetch({ 'GET /me': { body: { id: 'u', email: 'jay@x.test', kind: 'user', superuser: false, orgs } }, 'GET /org': settings(), 'GET /notifications': { body: { unread: 3, items: [] } } })
+  const fetched = mockFetch({ 'GET /me': { body: { id: 'u', email: 'jay@x.test', kind: 'user', superuser: false, orgs } }, 'GET /org': settings(), 'GET /notifications': { body: { unread: 3, items: [] } }, 'GET /inbox/summary': { body: { unread: 2 } } })
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <MemoryRouter initialEntries={[path]}>
@@ -82,6 +82,7 @@ describe('the left menu', () => {
     expect(calls.find((c) => c.path === '/org')!.headers['X-Org-Id']).toBe('org-a')
     expect(screen.queryByRole('combobox', { name: 'Organization' })).toBeNull() // only one to work in
     expect(await screen.findByRole('link', { name: 'Notifications, 3 new' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Inbox, 2 unread' })).toHaveAttribute('href', '/inbox')
   })
 
   test("a link that names an org (from a notification email) opens in that org, if it is one of yours", async () => {

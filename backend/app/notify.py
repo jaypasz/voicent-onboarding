@@ -80,3 +80,21 @@ class Notifier:
         if r.status_code < 300:
             return SendResult(True)
         return SendResult(False, f"The email service refused it (status {r.status_code}).")
+
+    def fetch_received_email(self, email_id: str) -> dict | None:
+        """The body of an email Resend received for us (its webhook carries only who and what about). None if Resend didn't
+        give it to us, so the webhook can answer with an error and Resend tries again later."""
+        if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", email_id or ""):
+            return None
+        try:
+            r = self.http.get(f"https://api.resend.com/emails/receiving/{email_id}",
+                              headers={"Authorization": f"Bearer {self.s.resend_api_key}"})
+        except httpx.HTTPError:
+            return None
+        if r.status_code >= 300:
+            return None
+        try:
+            data = r.json()
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None

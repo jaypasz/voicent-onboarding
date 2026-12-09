@@ -27,7 +27,7 @@ from collections.abc import Callable
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import audit, branding, conditions, magic_link, nudges
+from . import audit, branding, conditions, inbox, magic_link, nudges
 from . import models as m
 from .config import Settings
 from .notify import Notifier
@@ -145,7 +145,7 @@ def tell(db: Session, settings: Settings, notifier: Notifier, ob: m.Onboarding, 
             if channel == "sms":
                 result = notifier.send_sms(address, msg["sms"], sender=branding.sms_from(org, settings))
             else:
-                result = notifier.send_email(address, msg["subject"], msg["text"], msg["html"], sender=branding.email_from(org, settings), reply_to=branding.reply_to(org))
+                result = notifier.send_email(address, msg["subject"], msg["text"], msg["html"], sender=branding.email_from(org, settings), reply_to=inbox.reply_to_for(db, settings, org, ob.client_id))
             by, word = audit.system(what + "s"), nudges.CHANNEL_WORDS[channel]
             if result.ok:
                 reached += 1

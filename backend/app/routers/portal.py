@@ -9,7 +9,8 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .. import notifications, aios_sync, magic_link, portal, provision
+from .. import notifications, aios_sync, inbox, magic_link, portal, provision
+from .. import models
 from ..deps import Db, PortalCtx, Session, limit_writes
 
 router = APIRouter(prefix="/portal", tags=["portal"])
@@ -85,3 +86,25 @@ def comment(key: str, body: CommentIn, request: Request, db: Session = Db, ctx=P
 def upload_url(key: str, body: UploadIn, request: Request, db: Session = Db, ctx=PortalCtx):
     limit_writes(request, ctx)
     return portal.upload_url(db, ctx, key, name=body.name, size=body.size, content_type=body.content_type, storage=request.app.state.storage)
+
+
+class MessageIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
+@router.get("/messages")
+def list_messages(db: Session = Db, ctx=PortalCtx):
+    """This contact's own conversation with our team: never another contact's messages."""
+    return {"messages": inbox.portal_messages(db, ctx.contact)}
+
+
+@router.post("/messages", status_code=201)
+def send_message(body: MessageIn, request: Request, background: BackgroundTasks, db: Session = Db, ctx=PortalCtx):
+    limit_writes(request, ctx)
+    client = db.get(models.Client, ctx.contact.client_id)
+    msg = inbox.receive(db, client, channel="portal", body=body.body, now=request.app.state.clock(), contact=ctx.contact,
+                        onboarding_id=ctx.onboarding.id)
+    if msg is None:
+        raise HTTPException(422, "Write a message first.")
+    notifications.kick(request, background)  # email whoever wants to hear about it
+    return {"messages": inbox.portal_messages(db, ctx.contact)}

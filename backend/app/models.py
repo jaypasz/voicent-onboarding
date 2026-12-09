@@ -362,8 +362,10 @@ class Notification(Stamped, Base):
 
     org_id: Mapped[str] = org_fk()
     member_id: Mapped[str] = mapped_column(ForeignKey("org_members.id", ondelete="CASCADE"))
-    kind: Mapped[str] = mapped_column(String(40))  # assigned_onboarding | assigned_step | step_done | completed | quiet | stage_ready | stage_signed_off
+    kind: Mapped[str] = mapped_column(String(40))  # assigned_onboarding | assigned_step | step_done | completed | quiet | stage_ready | stage_signed_off | message | assigned_conversation
     onboarding_id: Mapped[str | None] = mapped_column(ForeignKey("onboardings.id", ondelete="CASCADE"), nullable=True, index=True)
+    # Set for news about a client's conversation (kind message / assigned_conversation): the inbox page it opens.
+    client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), nullable=True)
     step_key: Mapped[str] = mapped_column(String(80), default="")
     text: Mapped[str] = mapped_column(String(300))
     read_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -409,3 +411,50 @@ class Task(Stamped, Base):
     assignee_id: Mapped[str | None] = mapped_column(ForeignKey("org_members.id", ondelete="SET NULL"), nullable=True, index=True)
     due_on: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
     done_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Conversation(Stamped, Base):
+    """Everything said between our team and one client, on every channel (portal, text, email), in one thread (inbox.py).
+    One per client. Unread for the team while a client message is newer than `read_at`; shared by the whole team."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_org_last", "org_id", "last_message_at"),)
+
+    org_id: Mapped[str] = org_fk()
+    client_id: Mapped[str] = mapped_column(ForeignKey("clients.id", ondelete="CASCADE"), unique=True)
+    status: Mapped[str] = mapped_column(String(10), default="open")  # open | done; a new client message reopens it
+    assignee_id: Mapped[str | None] = mapped_column(ForeignKey("org_members.id", ondelete="SET NULL"), nullable=True, index=True)
+    last_message_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_inbound_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    read_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The random part of this conversation's reply address (reply+<token>@INBOUND_EMAIL_DOMAIN). It only lets someone add a
+    # message to this thread, which the team then reads; it opens nothing.
+    reply_token: Mapped[str] = mapped_column(String(40), unique=True)
+
+
+class Message(Stamped, Base):
+    """One message in a client's conversation: from a contact (in) or from our team (out), on one channel. Free text is
+    redacted on write. Provider error text is never kept: `reason` is our own wording."""
+
+    __tablename__ = "messages"
+    __table_args__ = (
+        Index("ix_messages_conversation_created", "conversation_id", "created_at"),
+        Index("ix_messages_status", "status"),
+        UniqueConstraint("channel", "provider_ref"),  # the same text or email delivered twice is kept once
+    )
+
+    org_id: Mapped[str] = org_fk()
+    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    direction: Mapped[str] = mapped_column(String(3))  # in | out
+    channel: Mapped[str] = mapped_column(String(10))  # portal | sms | email
+    contact_id: Mapped[str | None] = mapped_column(ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True, index=True)
+    member_id: Mapped[str | None] = mapped_column(ForeignKey("org_members.id", ondelete="SET NULL"), nullable=True)
+    author_label: Mapped[str] = mapped_column(String(200), default="")
+    subject: Mapped[str] = mapped_column(String(300), default="")
+    body: Mapped[str] = mapped_column(Text)
+    onboarding_id: Mapped[str | None] = mapped_column(ForeignKey("onboardings.id", ondelete="SET NULL"), nullable=True)
+    # received (in) | queued (a text waiting for daytime where the client is) | sending (claimed) | sent | failed
+    status: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provider_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)  # Twilio MessageSid or Resend email id, for dedupe

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
-import { useMe, useNotifications, useOrgSettings } from '../api/admin'
+import { useInboxSummary, useMe, useNotifications, useOrgSettings } from '../api/admin'
 import { setAdminOrgGetter } from '../api/http'
 import type { OrgChoice } from '../api/types'
 import { LoadError } from '../components/LoadError'
@@ -13,6 +13,7 @@ import { Icon } from '../components/Icon'
 const ITEMS = [
   { to: '/', label: 'Onboardings', icon: 'list', end: true },
   { to: '/new', label: 'New onboarding', icon: 'plus' },
+  { to: '/inbox', label: 'Inbox', icon: 'inbox' },
   { to: '/clients', label: 'Clients', icon: 'users' },
   { to: '/tasks', label: 'Tasks', icon: 'approval' },
   { to: '/templates', label: 'Templates', icon: 'layers' },
@@ -55,6 +56,8 @@ function Shell({ orgs, orgId, onChoose }: { orgs: OrgChoice[]; orgId: string | n
   const { email, signOut } = useAuth()
   const settings = useOrgSettings(!!orgId)
   const unread = useNotifications().data?.unread ?? 0
+  const unreadMessages = useInboxSummary().data?.unread ?? 0
+  const counts: Record<string, number> = { '/notifications': unread, '/inbox': unreadMessages }
   const brand = settings.data?.brand
   const logo = safeLogo(brand?.logo_url)
   useEffect(() => { document.title = brand?.name ? `${brand.name} · Onboarding` : 'Onboarding' }, [brand?.name])
@@ -105,8 +108,8 @@ function Shell({ orgs, orgId, onChoose }: { orgs: OrgChoice[]; orgId: string | n
             {ITEMS.filter((i) => !('adminOnly' in i) || settings.data?.role === 'admin').map((i) => (
               <li key={i.to}>
                 <NavLink to={i.to} end={i.end} title={collapsed ? i.label : undefined}>
-                  <span className="nav-icon"><Icon name={i.icon} />{i.to === '/notifications' && unread > 0 && <span className="count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</span>
-                  <span className="nav-label">{i.label}{i.to === '/notifications' && unread > 0 && <span className="sr-only">, {unread} new</span>}</span>
+                  <span className="nav-icon"><Icon name={i.icon} />{(counts[i.to] ?? 0) > 0 && <span className="count" aria-hidden="true">{counts[i.to] > 99 ? '99+' : counts[i.to]}</span>}</span>
+                  <span className="nav-label">{i.label}{(counts[i.to] ?? 0) > 0 && <span className="sr-only">, {counts[i.to]} {i.to === '/inbox' ? 'unread' : 'new'}</span>}</span>
                 </NavLink>
               </li>
             ))}

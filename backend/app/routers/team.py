@@ -78,7 +78,7 @@ def put_me(body: MeIn, request: Request, db: Session = Db, org: str = SelfOrg):
 def get_notifications(request: Request, unread_only: bool = False, db: Session = Db, org: str = SelfOrg):
     rows, unread = notifications.for_member(db, org, request.state.member_id, unread_only)
     return {"unread": unread, "items": [
-        {"id": n.id, "kind": n.kind, "text": n.text, "onboarding_id": n.onboarding_id, "step_key": n.step_key, "read": n.read_at is not None,
+        {"id": n.id, "kind": n.kind, "text": n.text, "onboarding_id": n.onboarding_id, "client_id": n.client_id, "step_key": n.step_key, "read": n.read_at is not None,
          "created_at": n.created_at} for n in rows]}
 
 

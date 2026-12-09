@@ -240,3 +240,29 @@ def test_only_an_admin_reads_the_org_wide_log_and_only_their_own_org_s(app_two_o
     assert c.get("/api/audit/filters", headers=hm).status_code == 403
     assert len(c.get("/api/audit", headers=ha).json()) >= 3
     assert c.get("/api/audit", headers=hb).json() == []
+
+
+def test_inbox_messages_and_conversation_changes_are_recorded_without_their_text(w):
+    from app import inbox
+
+    w.app.state.clock = lambda: NOON_ET
+    cl, oid, links = w.live()
+    tok = w.api.post("/api/portal/exchange", json={"token": token_in(links["Pat Owner"]["url"])}).json()["session"]
+    w.api.post("/api/portal/messages", json={"body": SECRET_COMMENT}, headers={"Authorization": f"Bearer {tok}"})
+    with w.sm() as db:
+        pat = db.scalar(select(m.Contact).where(m.Contact.client_id == cl["id"], m.Contact.name == "Pat Owner")).id
+        owner = m.OrgMember(org_id=w.get(oid).org_id, auth_user_id="u-o", email="o@t.test", name="Olive", role="admin", source="local")
+        db.add(owner)
+        db.commit()
+        owner = owner.id
+    w.api.post(f"/api/clients/{cl['id']}/conversation/messages", json={"contact_id": pat, "channel": "email", "body": SECRET_ANSWER})
+    w.api.patch(f"/api/clients/{cl['id']}/conversation", json={"assignee_id": owner, "status": "done"})
+    with w.sm() as db:
+        rows = list(db.scalars(select(m.AuditEvent).where(m.AuditEvent.client_id == cl["id"],
+                                                          m.AuditEvent.action.startswith("message.") | m.AuditEvent.action.startswith("conversation."))
+                               .order_by(m.AuditEvent.at)))
+    assert [(r.action, r.actor_kind) for r in rows] == [("message.received", "client"), ("message.sent", "team"),
+                                                        ("conversation.closed", "team"), ("conversation.assigned", "team")]
+    assert all(SECRET_COMMENT not in r.summary + str(r.details) and SECRET_ANSWER not in r.summary + str(r.details) for r in rows)
+    assert audit.CATEGORIES["message"] == audit.CATEGORIES["conversation"] == "Inbox"
+    assert inbox.CHANNEL_WORDS["email"] in rows[1].summary

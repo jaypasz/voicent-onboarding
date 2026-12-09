@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { request } from './http'
 import type {
   AppNotification, AuditEntry, AuditFilters, OrgAuditEntry, Client, Contact, Features, Me, Team, OnboardingDocument, OrgSettings, PreviewView, TemplateCheck, LinkInfo, NudgeResult, NudgeRow, OnboardingDetail, OnboardingStatus, OnboardingSummary, ProvisionStatus, SentOnboarding, SyncState, TemplateDetail,
-  TemplateSummary, YamlImportResult, Task, TeamStepTask,
+  TemplateSummary, YamlImportResult, Task, TeamStepTask, Channel, ConversationState, ConversationThread, InboxItem,
 } from './types'
 import type { SectionDoc, StepDoc, TemplateDoc } from '../builder/doc'
 
@@ -189,3 +189,26 @@ export const useSignOff = (id: string) =>
   useWrite((a: { key: string; withdraw?: boolean }) => request(`/onboardings/${id}/stages/${a.key}/signoff`, { method: a.withdraw ? 'DELETE' : 'POST', ...(a.withdraw ? {} : { body: {} }) }), () => [k.onboarding(id), k.onboardings, ['provision', id]])
 export const useSetStepFollower = (id: string) =>
   useWrite((a: { key: string; member_id: string | null }) => request(`/onboardings/${id}/steps/${a.key}/team-assignee`, { method: 'PUT', body: { member_id: a.member_id } }), () => [k.onboarding(id)])
+
+// ------------------------------------------------------------------ the inbox
+
+export type InboxView = 'open' | 'done' | 'all'
+
+export const useInbox = (view: InboxView, mine: boolean, unread: boolean) => {
+  const q = new URLSearchParams({ view })
+  if (mine) q.set('mine', 'true')
+  if (unread) q.set('unread', 'true')
+  return useQuery({ queryKey: ['inbox', view, mine, unread], queryFn: () => request<{ items: InboxItem[]; unread: number }>(`/inbox?${q}`), refetchInterval: 60_000 })
+}
+export const useInboxSummary = () =>
+  useQuery({ queryKey: ['inbox', 'summary'], queryFn: () => request<{ unread: number }>('/inbox/summary'), refetchInterval: 60_000 })
+export const useConversation = (clientId: string) =>
+  useQuery({ queryKey: ['conversation', clientId], queryFn: () => request<ConversationThread>(`/clients/${clientId}/conversation`), enabled: !!clientId, refetchInterval: 30_000 })
+export const useSendMessage = (clientId: string) =>
+  useWrite((b: { contact_id: string; channel: Channel; body: string }) =>
+    request<{ id: string; status: string; reason: string; channel: Channel }>(`/clients/${clientId}/conversation/messages`, { body: b }),
+  () => [['conversation', clientId], ['inbox']])
+export const useUpdateConversation = (clientId: string) =>
+  useWrite((b: { status?: 'open' | 'done'; assignee_id?: string | null; read?: boolean }) =>
+    request<ConversationState>(`/clients/${clientId}/conversation`, { method: 'PATCH', body: b }),
+  () => [['conversation', clientId], ['inbox']])
