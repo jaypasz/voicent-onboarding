@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { ApiError } from '../api/http'
 import type { PortalMessage } from '../api/types'
 import { Banner } from '../components/Banner'
@@ -13,10 +13,15 @@ export default function Messages({ preview = false }: { preview?: boolean }) {
   const { call, status } = usePortal()
   const team = useTeamName()
   const qc = useQueryClient()
+  // The portal remounts for each link. Keep this inbox's cache key local to
+  // that mount, without including either the link or session credential.
+  const inboxId = useId()
+  const queryKey = ['portal-messages', inboxId] as const
+  const canMessage = !preview && status === 'ready'
   const list = useQuery({
-    queryKey: ['portal-messages'],
+    queryKey,
     queryFn: () => call<{ messages: PortalMessage[] }>('/portal/messages'),
-    enabled: !preview && status === 'ready',
+    enabled: canMessage,
     retry: false,
     refetchInterval: 60_000,
   })
@@ -27,12 +32,12 @@ export default function Messages({ preview = false }: { preview?: boolean }) {
 
   async function send(e: FormEvent) {
     e.preventDefault()
-    if (!body.trim() || preview) return
+    if (!body.trim() || !canMessage) return
     setBusy(true)
     setError(null)
     try {
       const r = await call<{ messages: PortalMessage[] }>('/portal/messages', { body: { body: body.trim() } })
-      qc.setQueryData(['portal-messages'], r)
+      qc.setQueryData(queryKey, r)
       setBody('')
       setSent(true)
     } catch (err) {
@@ -42,12 +47,12 @@ export default function Messages({ preview = false }: { preview?: boolean }) {
     }
   }
 
-  const messages = list.data?.messages ?? []
+  const messages = canMessage ? (list.data?.messages ?? []) : []
   return (
     <section className="card portal-messages stack" aria-labelledby="portal-messages-title">
       <h2 id="portal-messages-title">Messages</h2>
       <p className="help">Questions about anything? Write to {team} here.</p>
-      {list.isError && <Banner kind="error">Your messages couldn't be loaded. Please refresh the page.</Banner>}
+      {canMessage && list.isError && <Banner kind="error">Your messages couldn't be loaded. Please refresh the page.</Banner>}
       {messages.length > 0 && (
         <ul className="messages" aria-label="Your messages">
           {messages.map((m) => (
@@ -61,12 +66,12 @@ export default function Messages({ preview = false }: { preview?: boolean }) {
       <form onSubmit={send} className="stack">
         <label className="field-group">
           <span>Your message</span>
-          <textarea rows={3} value={body} maxLength={2000} disabled={preview} onChange={(e) => { setBody(e.target.value); setSent(false) }} />
+          <textarea rows={3} value={canMessage ? body : ''} maxLength={2000} disabled={!canMessage} onChange={(e) => { setBody(e.target.value); setSent(false) }} />
         </label>
-        {error && <Banner kind="error">{error}</Banner>}
-        {sent && <Banner kind="ok">Sent. We'll get back to you here, or by email or text.</Banner>}
+        {canMessage && error && <Banner kind="error">{error}</Banner>}
+        {canMessage && sent && <Banner kind="ok">Sent. We'll get back to you here, or by email or text.</Banner>}
         <div className="row">
-          <button className="btn btn-primary" disabled={preview || busy || !body.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+          <button className="btn btn-primary" disabled={!canMessage || busy || !body.trim()}>{busy ? 'Sending…' : 'Send'}</button>
           {preview && <span className="help">This is a preview: messages can't be sent from here.</span>}
         </div>
       </form>

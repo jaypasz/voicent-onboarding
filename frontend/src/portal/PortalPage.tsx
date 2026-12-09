@@ -15,7 +15,7 @@ import { brandStyle, safeLogo } from '../lib/brand'
 export default function PortalPage() {
   const { token = '' } = useParams()
   return (
-    <PortalSessionProvider linkToken={token}>
+    <PortalSessionProvider key={token} linkToken={token}>
       <PortalInner linkToken={token} />
     </PortalSessionProvider>
   )
